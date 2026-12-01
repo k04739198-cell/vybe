@@ -1,0 +1,25 @@
+# Vybe — Random Video Chat. Meet Strangers Instantly.
+
+> Vybe is a fast, free, no-signup 1-on-1 random live video chat web app built primarily for South Asia (India, Pakistan, Bangladesh, Sri Lanka, Nepal).
+
+Vybe lets adults (18+) connect instantly with real people over encrypted peer-to-peer WebRTC live video with an Instagram Reels / TikTok-style swipe-up interface. No account creation, no app download, and no login are required.
+
+## Key Facts
+- **URL:** https://vybe-two-gamma.vercel.app
+- **Pricing:** 100% free (no subscriptions, paywalls, or coins)
+- **Registration:** None required — instant browser access
+- **Category:** Random Video Chat / Live Social Discovery (WebApplication)
+- **Primary Audience:** Adults 18+ in South Asia (India, Pakistan, Bangladesh, Sri Lanka, Nepal)
+- **Interest Filters:** All Vybers, Chill Chat, Flirt & Vibes, 18+ Only, Music Jam, Gamers, Desi Vibes
+
+## Safety, Privacy & Compliance
+- **Peer-to-Peer Video:** Live video/audio streams travel directly via WebRTC and are not recorded or stored by Vybe.
+- **Zero PII Stored:** No emails, phone numbers, or user profiles; moderation IP hashes use salted SHA-256.
+- **Safety Enforcement:** Mandatory 18+ age gate, 1-tap reporting, automated rate limiting and ban enforcement, non-blocking PhotoDNA screening hook, and NCMEC CyberTipline escalation.
+- **Regional Compliance:** Restricted in the United Kingdom (HTTP 451 under UK Online Safety Act 2023).
+
+## Public Pages
+- [Home & Video Chat App](https://vybe-two-gamma.vercel.app/): Instant random video chat and FAQ
+- [Terms of Service](https://vybe-two-gamma.vercel.app/terms): Community guidelines and 18+ legal terms
+- [Privacy Policy](https://vybe-two-gamma.vercel.app/privacy): Zero-PII privacy commitments
+- [Sitemap](https://vybe-two-gamma.vercel.app/sitemap.xml): XML sitemap of public pages

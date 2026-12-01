@@ -1,5 +1,66 @@
+User-agent: Googlebot
+Allow: /
+Disallow: /api/
+Disallow: /v/
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /api/
+Disallow: /v/
+
+User-agent: Bingbot
+Allow: /
+Disallow: /api/
+Disallow: /v/
+
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /api/
+Disallow: /v/
+
+User-agent: ChatGPT-User
+Allow: /
+Disallow: /api/
+Disallow: /v/
+
+User-agent: GPTBot
+Allow: /
+Disallow: /api/
+Disallow: /v/
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /api/
+Disallow: /v/
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /api/
+Disallow: /v/
+
+User-agent: Anthropic-AI
+Allow: /
+Disallow: /api/
+Disallow: /v/
+
+User-agent: Applebot
+Allow: /
+Disallow: /api/
+Disallow: /v/
+
+User-agent: Applebot-Extended
+Allow: /
+Disallow: /api/
+Disallow: /v/
+
+User-agent: DuckDuckBot
+Allow: /
+Disallow: /api/
+Disallow: /v/
+
 User-agent: *
 Allow: /
 Disallow: /api/
+Disallow: /v/
 
 Sitemap: https://vybe-two-gamma.vercel.app/sitemap.xml

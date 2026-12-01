@@ -17,6 +17,20 @@ export const metadata: Metadata = {
   metadataBase: new URL(
     process.env.NEXT_PUBLIC_APP_URL || 'https://vybe-two-gamma.vercel.app'
   ),
+  alternates: {
+    canonical: '/',
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      'max-video-preview': -1,
+      'max-image-preview': 'large',
+      'max-snippet': -1,
+    },
+  },
   title: "Vybe — Random Video Chat. Meet Strangers Instantly.",
   description:
     "Vybe connects you to real people via live video, instantly. No sign up, no login. Just open and start.",
