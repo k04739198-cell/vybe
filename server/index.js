@@ -77,10 +77,10 @@ app.get('/api/stats', (req, res) => {
 });
 
 // Secure dynamic ICE / TURN credentials endpoint (Zero client-side secrets)
-app.get('/api/webrtc/ice-servers', (req, res) => {
+app.get('/api/webrtc/ice-servers', async (req, res) => {
   res.set('Cache-Control', 'no-store, max-age=0');
   res.json({
-    iceServers: getIceServers(),
+    iceServers: await getIceServers(),
   });
 });
 

@@ -69,6 +69,7 @@ export default function VideoScreen({
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const [inputText, setInputText] = useState('');
   const [sessionNonce, setSessionNonce] = useState(0);
+  const [isLandscapePeer, setIsLandscapePeer] = useState(false);
 
   // Unique key that changes when the displayed card should change
   const cardKey = useMemo(() => {
@@ -85,12 +86,20 @@ export default function VideoScreen({
     }
   }, [localStream]);
 
-  // Bind remote stream
+  // Bind remote stream and reset orientation detection
   useEffect(() => {
+    setIsLandscapePeer(false);
     if (remoteVideoRef.current && remoteStream) {
       remoteVideoRef.current.srcObject = remoteStream;
     }
   }, [remoteStream]);
+
+  const handleRemoteVideoMetadata = () => {
+    const video = remoteVideoRef.current;
+    if (video && video.videoWidth > 0 && video.videoHeight > 0) {
+      setIsLandscapePeer(video.videoWidth > video.videoHeight);
+    }
+  };
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
@@ -143,7 +152,11 @@ export default function VideoScreen({
             ref={remoteVideoRef}
             autoPlay
             playsInline
-            className="w-full h-full object-cover"
+            onLoadedMetadata={handleRemoteVideoMetadata}
+            onResize={handleRemoteVideoMetadata}
+            className={`w-full h-full ${
+              isLandscapePeer ? 'object-cover md:object-contain' : 'object-cover'
+            }`}
           />
           {/* Live vignette overlay */}
           <div className="absolute inset-0 live-stream-overlay pointer-events-none" />
@@ -188,17 +201,29 @@ export default function VideoScreen({
   };
 
   return (
-    <div className="relative w-full h-[100dvh] bg-black overflow-hidden select-none">
-      {/* ━━━ SWIPEABLE CARD FEED ━━━ */}
-      <SwipeVideoFeed
-        onSwipeNext={handleSwipeNext}
-        cardKey={cardKey}
-        enabled={true}
-      >
-        {renderCardContent()}
-      </SwipeVideoFeed>
+    <div className="relative w-full h-[100dvh] bg-[#0B0B0F] overflow-hidden select-none flex items-center justify-center md:p-4">
+      {/* Subtle desktop ambient studio glow */}
+      <div className="hidden md:block absolute -top-24 left-1/4 w-96 h-96 rounded-full bg-violet-600/15 blur-[130px] pointer-events-none" />
+      <div className="hidden md:block absolute -bottom-24 right-1/4 w-96 h-96 rounded-full bg-fuchsia-600/10 blur-[130px] pointer-events-none" />
 
-      {/* ━━━ OVERLAY HUD (always on top of the feed) ━━━ */}
+      {/* Responsive Stage Frame: full screen on mobile (<768px), crisp aspect-ratio frame on PC */}
+      <div
+        className={`relative w-full h-full bg-black overflow-hidden transition-[max-width,height] duration-300 ${
+          isLandscapePeer && remoteStream
+            ? 'md:max-w-[min(92vw,900px)] md:h-[min(88dvh,640px)] md:rounded-3xl md:border md:border-white/10 md:shadow-2xl md:shadow-black/90'
+            : 'md:max-w-[430px] lg:max-w-[450px] md:h-[min(92dvh,820px)] md:rounded-3xl md:border md:border-white/10 md:shadow-2xl md:shadow-black/90'
+        }`}
+      >
+        {/* ━━━ SWIPEABLE CARD FEED ━━━ */}
+        <SwipeVideoFeed
+          onSwipeNext={handleSwipeNext}
+          cardKey={cardKey}
+          enabled={true}
+        >
+          {renderCardContent()}
+        </SwipeVideoFeed>
+
+        {/* ━━━ OVERLAY HUD (always on top of the feed) ━━━ */}
 
       {/* Bot Prevention / Rate-Limit Cooldown Banner */}
       {cooldownSeconds > 0 && (
@@ -251,7 +276,7 @@ export default function VideoScreen({
       </div>
 
       {/* Self-View PIP */}
-      <div className="absolute top-20 right-4 z-30 w-24 h-36 md:w-32 md:h-44 rounded-2xl overflow-hidden border-2 border-white/20 bg-black/80 shadow-2xl shadow-black/80 pointer-events-none">
+      <div className="absolute top-20 right-4 z-30 w-24 h-36 md:w-28 md:h-40 rounded-2xl overflow-hidden border-2 border-white/20 bg-black/80 shadow-2xl shadow-black/80 pointer-events-none">
         <video
           ref={localVideoRef}
           autoPlay
@@ -351,10 +376,11 @@ export default function VideoScreen({
         </div>
 
         {/* Swipe-up reminder text */}
-        <p className="mt-3 text-center text-[10px] text-gray-500 tracking-wide font-medium flex items-center justify-center space-x-1.5">
+        <p className="mt-3 text-center text-[10px] text-gray-400 tracking-wide font-medium flex items-center justify-center space-x-1.5">
           <ChevronUp className="h-3 w-3" />
           <span>Scroll up for next Vybe</span>
         </p>
+      </div>
       </div>
     </div>
   );

@@ -13,13 +13,24 @@ const DEFAULT_STUN_SERVERS = [
   { urls: 'stun:stun2.l.google.com:19302' },
 ];
 
+// Short-lived in-memory cache for Metered.ca REST TURN credentials (5 minutes)
+let cachedMeteredIce = null;
+let cachedMeteredExpiresAt = 0;
+
 /**
- * Generate ephemeral, time-limited TURN credentials if coturn / Metered is configured.
- * Credentials are valid for 24 hours. Static keys are NEVER sent to the client.
+ * Normalize Metered domain/app name to `<app>.metered.live`
  */
-function getIceServers() {
+function normalizeMeteredHost(domainOrApp) {
+  const cleaned = domainOrApp.replace(/^https?:\/\//, '').replace(/\/+$/, '').trim();
+  return cleaned.includes('.') ? cleaned : `${cleaned}.metered.live`;
+}
+
+/**
+ * Generate or fetch ephemeral, time-limited TURN credentials from Metered.ca,
+ * Coturn, or configured TURN env vars. Static API secrets NEVER leave the backend.
+ */
+async function getIceServers() {
   const coturnSecret = process.env.COTURN_SECRET;
-  const coturnRealm = process.env.COTURN_REALM || 'turn.example.com';
   const coturnHost = process.env.COTURN_HOST;
 
   // Option A: Self-hosted Coturn with HMAC-SHA1 shared secret (RFC 5766)
@@ -45,27 +56,42 @@ function getIceServers() {
     ];
   }
 
-  // Option B: Metered.ca TURN provider credentials configured via env
+  // Option B: Metered.ca TURN REST API (fetches temporary rotating TURN credentials)
   const meteredApiKey = process.env.METERED_API_KEY;
-  const meteredDomain = process.env.METERED_DOMAIN;
+  const meteredDomain = process.env.METERED_DOMAIN || process.env.METERED_APP_NAME;
   if (meteredApiKey && meteredDomain) {
-    // Ephemeral credentials derived from backend secret
-    const expiry = Math.floor(Date.now() / 1000) + 86400;
-    const username = `${expiry}:metered_user`;
-    const hmac = crypto.createHmac('sha1', meteredApiKey);
-    hmac.update(username);
-    const credential = hmac.digest('base64');
+    const now = Date.now();
+    if (cachedMeteredIce && now < cachedMeteredExpiresAt) {
+      return cachedMeteredIce;
+    }
 
+    try {
+      const host = normalizeMeteredHost(meteredDomain);
+      const url = `https://${host}/api/v1/turn/credentials?apiKey=${encodeURIComponent(meteredApiKey)}`;
+      const response = await fetch(url);
+      if (response.ok) {
+        const turnServers = await response.json();
+        if (Array.isArray(turnServers) && turnServers.length > 0) {
+          cachedMeteredIce = [...DEFAULT_STUN_SERVERS, ...turnServers];
+          cachedMeteredExpiresAt = now + 5 * 60 * 1000; // 5 min cache
+          return cachedMeteredIce;
+        }
+      } else {
+        console.warn(`[WEBRTC] Metered TURN API returned HTTP ${response.status}`);
+      }
+    } catch (err) {
+      console.warn('[WEBRTC] Failed to fetch Metered TURN credentials:', err.message);
+    }
+  }
+
+  // Option C: Static TURN env vars (server-injected at call setup)
+  if (process.env.TURN_URL && process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL) {
     return [
       ...DEFAULT_STUN_SERVERS,
       {
-        urls: [
-          `turn:${meteredDomain}:80?transport=udp`,
-          `turn:${meteredDomain}:443?transport=tcp`,
-          `turns:${meteredDomain}:443?transport=tcp`,
-        ],
-        username,
-        credential,
+        urls: process.env.TURN_URL.split(',').map((u) => u.trim()),
+        username: process.env.TURN_USERNAME,
+        credential: process.env.TURN_CREDENTIAL,
       },
     ];
   }
