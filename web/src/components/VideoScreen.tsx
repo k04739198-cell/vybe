@@ -30,6 +30,7 @@ interface VideoScreenProps {
   showAdCard: boolean;
   currentPreviewClip?: string | null;
   cooldownSeconds?: number;
+  cooldownMessage?: string;
   onSkip: () => void;
   onToggleAudio: () => void;
   onToggleVideo: () => void;
@@ -53,6 +54,7 @@ export default function VideoScreen({
   showAdCard,
   currentPreviewClip,
   cooldownSeconds = 0,
+  cooldownMessage = 'Slow down — cooldown active',
   onSkip,
   onToggleAudio,
   onToggleVideo,
@@ -191,17 +193,17 @@ export default function VideoScreen({
       <SwipeVideoFeed
         onSwipeNext={handleSwipeNext}
         cardKey={cardKey}
-        enabled={!showAdCard || true}
+        enabled={true}
       >
         {renderCardContent()}
       </SwipeVideoFeed>
 
       {/* ━━━ OVERLAY HUD (always on top of the feed) ━━━ */}
 
-      {/* Bot Prevention Cooldown Banner */}
+      {/* Bot Prevention / Rate-Limit Cooldown Banner */}
       {cooldownSeconds > 0 && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-amber-500/95 text-black font-bold text-xs backdrop-blur-md shadow-2xl flex items-center space-x-1.5 pointer-events-none animate-in fade-in zoom-in-95">
-          <span>⚠️ Slow down — bot cooldown active: {cooldownSeconds}s</span>
+        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-amber-500/95 text-black font-bold text-xs backdrop-blur-md shadow-2xl flex items-center space-x-1.5 pointer-events-none whitespace-nowrap animate-in fade-in zoom-in-95">
+          <span>⚠️ {cooldownMessage}: {cooldownSeconds}s</span>
         </div>
       )}
 

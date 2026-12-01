@@ -47,12 +47,15 @@ export function useWebRTC() {
   const [onlineCount, setOnlineCount] = useState<number>(1420);
   const [currentPreviewClip, setCurrentPreviewClip] = useState<string | null>(null);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const [cooldownMessage, setCooldownMessage] = useState('Slow down — cooldown active');
 
   const socketRef = useRef<Socket | null>(null);
   const peerConnRef = useRef<RTCPeerConnection | null>(null);
   const iceServersRef = useRef<RTCConfiguration>(ICE_SERVERS);
   const localStreamRef = useRef<MediaStream | null>(null);
   const matchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const rateLimitTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const pendingJoinTagRef = useRef<InterestTag | null>(null);
   const findNextMatchRef = useRef<((tag?: InterestTag) => void) | null>(null);
 
   // Sync ref with state
@@ -125,9 +128,10 @@ export function useWebRTC() {
     }
   }, []);
 
-  // Initialize Socket.io connection
+  // Initialize Socket.io connection (autoConnect: false so browsing / doesn't burn session quota)
   useEffect(() => {
     const socket = io(SOCKET_SERVER_URL, {
+      autoConnect: false,
       reconnectionAttempts: 5,
       reconnectionDelay: 1000,
       transports: ['websocket', 'polling'],
@@ -136,21 +140,42 @@ export function useWebRTC() {
     socketRef.current = socket;
 
     socket.on('connect', () => {
-      console.log('Connected to Vybe Signalling Server:', socket.id);
+      if (rateLimitTimerRef.current) {
+        clearTimeout(rateLimitTimerRef.current);
+        rateLimitTimerRef.current = null;
+      }
+      setCooldownSeconds(0);
+      if (pendingJoinTagRef.current) {
+        const queuedTag = pendingJoinTagRef.current;
+        pendingJoinTagRef.current = null;
+        socket.emit('join-queue', { tag: queuedTag });
+      }
     });
 
-    socket.on('queue-status', (data) => {
-      console.log('Queue status:', data);
+    socket.on('queue-status', () => {
+      // Handled via UI state transitions
     });
 
     // Anti-bot skip cooldown notice
-    socket.on('cooldown', ({ remainingSeconds }: { remainingSeconds: number; message?: string }) => {
+    socket.on('cooldown', ({ remainingSeconds, message }: { remainingSeconds: number; message?: string }) => {
+      setCooldownMessage(message || 'Slow down — cooldown active');
       setCooldownSeconds(remainingSeconds);
     });
 
-    // Rate limit notice
-    socket.on('rate-limited', (data: { reason: string }) => {
-      console.warn('Signalling server rate limit:', data.reason);
+    // Rate limit notice — show countdown and auto-reconnect cleanly
+    socket.on('rate-limited', (data: { reason?: string; retryAfter?: number }) => {
+      const waitSecs = Math.max(1, data.retryAfter || 30);
+      setCooldownMessage('Reconnecting safely in');
+      setCooldownSeconds(waitSecs);
+      if (rateLimitTimerRef.current) {
+        clearTimeout(rateLimitTimerRef.current);
+      }
+      rateLimitTimerRef.current = setTimeout(() => {
+        rateLimitTimerRef.current = null;
+        if (socketRef.current && !socketRef.current.connected) {
+          socketRef.current.connect();
+        }
+      }, (waitSecs + 1) * 1000);
     });
 
     // Banned notice
@@ -313,6 +338,7 @@ export function useWebRTC() {
     return () => {
       clearInterval(statsInterval);
       if (matchTimeoutRef.current) clearTimeout(matchTimeoutRef.current);
+      if (rateLimitTimerRef.current) clearTimeout(rateLimitTimerRef.current);
       socket.disconnect();
     };
   }, [closePeerConnection]);
@@ -338,7 +364,15 @@ export function useWebRTC() {
       setStatus('waiting-in-queue');
 
       if (socketRef.current) {
-        socketRef.current.emit('join-queue', { tag: activeTag });
+        if (socketRef.current.connected) {
+          pendingJoinTagRef.current = null;
+          socketRef.current.emit('join-queue', { tag: activeTag });
+        } else {
+          pendingJoinTagRef.current = activeTag;
+          if (!rateLimitTimerRef.current) {
+            socketRef.current.connect();
+          }
+        }
       }
 
       if (matchTimeoutRef.current) {
@@ -355,7 +389,7 @@ export function useWebRTC() {
 
   // Skip current session
   const skipCurrent = useCallback(() => {
-    if (socketRef.current && currentRoomId) {
+    if (socketRef.current && socketRef.current.connected) {
       socketRef.current.emit('skip', { roomId: currentRoomId });
     }
     closePeerConnection();
@@ -465,6 +499,10 @@ export function useWebRTC() {
     setShowAdCard(false);
   }, []);
 
+  const onPreviewFinished = useCallback(() => {
+    findNextMatch(currentTag);
+  }, [findNextMatch, currentTag]);
+
   return {
     status,
     localStream,
@@ -480,6 +518,7 @@ export function useWebRTC() {
     onlineCount,
     currentPreviewClip,
     cooldownSeconds,
+    cooldownMessage,
     initLocalStream,
     findNextMatch,
     skipCurrent,
@@ -489,6 +528,6 @@ export function useWebRTC() {
     flipCamera,
     reportUser,
     dismissAdCard,
-    onPreviewFinished: () => findNextMatch(currentTag),
+    onPreviewFinished,
   };
 }

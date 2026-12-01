@@ -50,6 +50,11 @@ export default function StreamOverlay({ clipUrl: serverClipUrl, onPreviewFinishe
   const [stage, setStage] = useState<'playing' | 'missed'>('playing');
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const finishedRef = useRef(false);
+  const onPreviewFinishedRef = useRef(onPreviewFinished);
+
+  useEffect(() => {
+    onPreviewFinishedRef.current = onPreviewFinished;
+  }, [onPreviewFinished]);
 
   // Transition from playing to "just missed them"
   const handleClipEnd = () => {
@@ -62,11 +67,11 @@ export default function StreamOverlay({ clipUrl: serverClipUrl, onPreviewFinishe
   useEffect(() => {
     if (stage === 'missed') {
       const timer = setTimeout(() => {
-        onPreviewFinished();
+        onPreviewFinishedRef.current();
       }, 1000);
       return () => clearTimeout(timer);
     }
-  }, [stage, onPreviewFinished]);
+  }, [stage]);
 
   // Safety fallback: if video doesn't fire ended within 5 seconds, finish clip
   useEffect(() => {

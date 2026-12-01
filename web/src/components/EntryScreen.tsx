@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useRef, useEffect } from 'react';
+import Link from 'next/link';
 import {
   Camera,
   CameraOff,
@@ -51,7 +52,7 @@ export default function EntryScreen({
   }, [localStream]);
 
   return (
-    <div className="relative w-full min-h-[100dvh] flex flex-col justify-between p-5 md:p-8 bg-[#0B0B0F] text-white overflow-y-auto overflow-x-hidden select-none">
+    <div className="relative w-full min-h-[100dvh] flex flex-col justify-between p-5 md:p-8 bg-[#0B0B0F] text-white overflow-x-hidden select-none">
       {/* Background radial glow */}
       <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-96 h-96 rounded-full bg-violet-600/20 blur-[120px] pointer-events-none" />
       <div className="absolute -bottom-32 right-0 w-80 h-80 rounded-full bg-fuchsia-600/15 blur-[100px] pointer-events-none" />
@@ -189,13 +190,13 @@ export default function EntryScreen({
             <span>Start Scrolling</span>
             <Zap className="h-5 w-5 fill-white" />
           </button>
-          <p className="mt-2 text-center text-[11px] text-gray-500">
+          <p className="mt-2 text-center text-[11px] text-gray-400">
             Swipe up through live faces — just like Reels
           </p>
         </div>
 
         {/* Trust & Safety Pills */}
-        <div className="mt-4 flex items-center justify-center space-x-4 text-[11px] text-gray-400">
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-gray-400">
           <span className="flex items-center space-x-1">
             <Lock className="h-3 w-3 text-violet-400" />
             <span>Peer-to-Peer</span>
@@ -217,19 +218,19 @@ export default function EntryScreen({
       <FaqSection />
 
       {/* Footer */}
-      <footer className="relative z-10 flex flex-col md:flex-row items-center justify-between border-t border-white/5 pt-4 text-[11px] text-gray-500">
-        <div className="flex items-center space-x-2">
+      <footer className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-2 border-t border-white/5 pt-4 text-[11px] text-gray-400">
+        <div className="flex flex-wrap items-center justify-center md:justify-start gap-x-2 gap-y-1">
           <span>© 2026 Vybe. All rights reserved.</span>
-          <span>•</span>
-          <a href="/terms" className="text-violet-400 hover:underline">
+          <span aria-hidden="true">•</span>
+          <Link href="/terms" className="text-violet-400 hover:underline">
             Terms of Service
-          </a>
-          <span>•</span>
-          <a href="/privacy" className="text-violet-400 hover:underline">
+          </Link>
+          <span aria-hidden="true">•</span>
+          <Link href="/privacy" className="text-violet-400 hover:underline">
             Privacy Policy
-          </a>
+          </Link>
         </div>
-        <div className="mt-2 md:mt-0 flex items-center space-x-3 text-[10px]">
+        <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[10px]">
           <span>India</span>
           <span>•</span>
           <span>Pakistan</span>

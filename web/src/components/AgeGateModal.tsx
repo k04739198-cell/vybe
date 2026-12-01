@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { ShieldCheck, Sparkles } from 'lucide-react';
 
 interface AgeGateModalProps {
@@ -11,6 +11,11 @@ interface AgeGateModalProps {
 export default function AgeGateModal({ onVerified }: AgeGateModalProps) {
   const [isChecked, setIsChecked] = useState(false);
   const [visible, setVisible] = useState(false);
+  const onVerifiedRef = useRef(onVerified);
+
+  useEffect(() => {
+    onVerifiedRef.current = onVerified;
+  }, [onVerified]);
 
   useEffect(() => {
     // Check if user already confirmed age in this browser
@@ -18,9 +23,9 @@ export default function AgeGateModal({ onVerified }: AgeGateModalProps) {
     if (!storedAgeConsent) {
       setVisible(true);
     } else {
-      onVerified();
+      onVerifiedRef.current();
     }
-  }, [onVerified]);
+  }, []);
 
   const handleConfirm = () => {
     if (!isChecked) return;

@@ -30,6 +30,7 @@ export default function Home() {
     onlineCount,
     currentPreviewClip,
     cooldownSeconds,
+    cooldownMessage,
     initLocalStream,
     findNextMatch,
     skipCurrent,
@@ -62,8 +63,10 @@ export default function Home() {
 
   return (
     <main
-      className={`relative w-full h-[100dvh] bg-[#0B0B0F] text-white ${
-        view === 'entry' ? 'overflow-y-auto overflow-x-hidden' : 'overflow-hidden'
+      className={`relative w-full bg-[#0B0B0F] text-white ${
+        view === 'entry'
+          ? 'min-h-[100dvh] overflow-x-hidden'
+          : 'h-[100dvh] overflow-hidden'
       }`}
     >
       {/* Schema.org Structured Data (JSON-LD) for SEO */}
@@ -119,6 +122,7 @@ export default function Home() {
           showAdCard={showAdCard}
           currentPreviewClip={currentPreviewClip}
           cooldownSeconds={cooldownSeconds}
+          cooldownMessage={cooldownMessage}
           onSkip={skipCurrent}
           onToggleAudio={toggleAudio}
           onToggleVideo={toggleVideo}
