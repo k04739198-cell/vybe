@@ -20,6 +20,9 @@ export const metadata: Metadata = {
   alternates: {
     canonical: '/',
   },
+  verification: {
+    google: '7hgXk9JlPyZUilr-hH93BUYUcVefpqRLCy3onb-vWK8',
+  },
   robots: {
     index: true,
     follow: true,
