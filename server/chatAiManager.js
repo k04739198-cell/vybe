@@ -127,6 +127,7 @@ function cleanupAiRoom(socketId) {
     if (room.replyTimer) clearTimeout(room.replyTimer);
     if (room.typingTimer) clearTimeout(room.typingTimer);
     if (room.openerTimer) clearTimeout(room.openerTimer);
+    if (room.debounceTimer) clearTimeout(room.debounceTimer);
     if (room.abortController) {
       try {
         room.userAborted = true;
@@ -467,6 +468,10 @@ async function handleAiUserMessage(socket, io, roomId, rawMessage) {
     clearTimeout(room.typingTimer);
     room.typingTimer = null;
   }
+  if (room.debounceTimer) {
+    clearTimeout(room.debounceTimer);
+    room.debounceTimer = null;
+  }
   if (room.abortController) {
     try {
       room.userAborted = true;
@@ -491,10 +496,19 @@ async function handleAiUserMessage(socket, io, roomId, rawMessage) {
     return true;
   }
 
-  // Variable >5s delay (5.4s - 11.2s total gap) for realistic unhurried texting pacing
+  // Variable >5s delay (5.4s - 11.2s total gap) for realistic unhurried texting pacing.
+  // Start LLM request after a short 1.2s batch debounce so network latency overlaps the pause.
   const userMessageReceivedAt = Date.now();
   const targetTotalDelayMs = 5400 + Math.floor(Math.random() * 5800);
   const silentPauseMs = Math.floor(targetTotalDelayMs * (0.55 + Math.random() * 0.18));
+  let llmPromise = null;
+
+  const startLlmFetchTimer = setTimeout(() => {
+    const active = aiRooms.get(roomId);
+    if (active) {
+      llmPromise = generateLlmReply(active);
+    }
+  }, 1200);
 
   room.replyTimer = setTimeout(async () => {
     const active = aiRooms.get(roomId);
@@ -502,14 +516,14 @@ async function handleAiUserMessage(socket, io, roomId, rawMessage) {
 
     io.to(socket.id).emit('partner-typing', { isTyping: true });
 
-    const replyText = await generateLlmReply(active);
+    const replyText = await (llmPromise || generateLlmReply(active));
     if (!replyText || !aiRooms.has(roomId)) {
       io.to(socket.id).emit('partner-typing', { isTyping: false });
       return;
     }
 
     const elapsedMs = Date.now() - userMessageReceivedAt;
-    const minTypingMs = Math.min(2600, Math.max(950, replyText.length * 48));
+    const minTypingMs = Math.min(2400, Math.max(950, replyText.length * 45));
     const remainingDelayMs = Math.max(minTypingMs, targetTotalDelayMs - elapsedMs);
 
     active.typingTimer = setTimeout(() => {
@@ -530,6 +544,11 @@ async function handleAiUserMessage(socket, io, roomId, rawMessage) {
       });
     }, remainingDelayMs);
   }, silentPauseMs);
+
+  // Ensure debounce timer is also cleared if skipped/interrupted
+  const prevCleanupTimer = room.debounceTimer;
+  if (prevCleanupTimer) clearTimeout(prevCleanupTimer);
+  room.debounceTimer = startLlmFetchTimer;
 
   return true;
 }
