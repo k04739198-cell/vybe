@@ -5,10 +5,10 @@
 const { banIp } = require('./supabase/client');
 
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
-const DEFAULT_GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
+const DEFAULT_GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite-preview').trim();
 
 let resolvedGeminiModel = DEFAULT_GEMINI_MODEL;
-let hasDiscoveredModel = false;
+let cachedCandidateModels = null;
 
 const MAX_AI_REPLIES_PER_ROOM = 30;
 const MAX_HISTORY_MESSAGES = 12;
@@ -154,48 +154,55 @@ function generateFallbackReply(userText, tag, history) {
   ]);
 }
 
-async function discoverAvailableFlashModel(signal) {
-  if (!GEMINI_API_KEY) return DEFAULT_GEMINI_MODEL;
+async function discoverFlashModelCandidates(signal) {
+  if (!GEMINI_API_KEY) return [DEFAULT_GEMINI_MODEL];
+  if (cachedCandidateModels && cachedCandidateModels.length > 0) {
+    return cachedCandidateModels;
+  }
+
   try {
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(GEMINI_API_KEY)}`,
       { signal }
     );
-    if (!res.ok) return DEFAULT_GEMINI_MODEL;
+    if (!res.ok) return [DEFAULT_GEMINI_MODEL];
     const data = await res.json();
     const candidates = (data.models || [])
       .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
       .map((m) => m.name.replace(/^models\//, ''));
 
-    const preferredOrder = [
-      'gemini-2.5-flash-lite',
-      'gemini-2.5-flash',
-      'gemini-2.0-flash-lite',
-      'gemini-2.0-flash',
-      'gemini-1.5-flash-latest',
-      'gemini-1.5-flash',
-    ];
-    for (const pref of preferredOrder) {
-      if (candidates.includes(pref)) return pref;
-    }
-    const anyFlash = candidates.find((name) => name.includes('flash') && !name.includes('thinking') && !name.includes('image'));
-    if (anyFlash) return anyFlash;
-    return candidates[0] || DEFAULT_GEMINI_MODEL;
-  } catch {
-    return DEFAULT_GEMINI_MODEL;
-  }
-}
+    // Prioritize lightweight high-RPD Flash-Lite models first, newest versions before older ones
+    const scored = candidates
+      .filter(
+        (name) =>
+          name.includes('flash') &&
+          !name.includes('thinking') &&
+          !name.includes('image') &&
+          !name.includes('audio') &&
+          !name.includes('tts') &&
+          !name.includes('live')
+      )
+      .sort((a, b) => {
+        const versionMatch = (s) => {
+          const m = s.match(/gemini-(\d+(?:\.\d+)?)/);
+          return m ? parseFloat(m[1]) : 0;
+        };
+        const va = versionMatch(a);
+        const vb = versionMatch(b);
+        if (vb !== va) return vb - va;
+        const aLite = a.includes('lite') ? 1 : 0;
+        const bLite = b.includes('lite') ? 1 : 0;
+        if (bLite !== aLite) return bLite - aLite;
+        const aExp = a.includes('exp') || a.includes('latest') ? 1 : 0;
+        const bExp = b.includes('exp') || b.includes('latest') ? 1 : 0;
+        return aExp - bExp;
+      });
 
-function buildGenerationConfig(modelName) {
-  const config = {
-    temperature: 0.9,
-    maxOutputTokens: 100,
-    topP: 0.95,
-  };
-  if (modelName.includes('2.5')) {
-    config.thinkingConfig = { thinkingBudget: 0 };
+    cachedCandidateModels = scored.length > 0 ? scored : [DEFAULT_GEMINI_MODEL];
+    return cachedCandidateModels;
+  } catch {
+    return [DEFAULT_GEMINI_MODEL];
   }
-  return config;
 }
 
 async function callGeminiModel(modelName, tag, contents, signal) {
@@ -212,7 +219,11 @@ async function callGeminiModel(modelName, tag, contents, signal) {
         parts: [{ text: buildSystemInstruction(tag) }],
       },
       contents,
-      generationConfig: buildGenerationConfig(modelName),
+      generationConfig: {
+        temperature: 0.9,
+        maxOutputTokens: 160,
+        topP: 0.95,
+      },
     }),
   });
 }
@@ -224,7 +235,7 @@ async function generateLlmReply(room) {
   }
 
   room.abortController = new AbortController();
-  const timeoutId = setTimeout(() => room.abortController?.abort(), 7500);
+  const timeoutId = setTimeout(() => room.abortController?.abort(), 8500);
 
   try {
     // Normalize turn history so Gemini always sees alternating user/model turns starting with user
@@ -249,19 +260,23 @@ async function generateLlmReply(room) {
       room.abortController.signal
     );
 
-    // If model returns 404 (or 400 model mismatch), discover available Flash model once and retry
-    if ((response.status === 404 || response.status === 400) && !hasDiscoveredModel) {
-      hasDiscoveredModel = true;
-      const discovered = await discoverAvailableFlashModel(room.abortController.signal);
-      if (discovered && discovered !== resolvedGeminiModel) {
-        console.log(`[CHAT-AI] Switched Gemini model from ${resolvedGeminiModel} -> ${discovered}`);
-        resolvedGeminiModel = discovered;
-        response = await callGeminiModel(
-          resolvedGeminiModel,
+    // If current model returns 404/400 (e.g. retired for new users), walk discovered Flash models until one succeeds
+    if (response.status === 404 || response.status === 400) {
+      const candidates = await discoverFlashModelCandidates(room.abortController.signal);
+      for (const candidate of candidates.slice(0, 6)) {
+        if (candidate === resolvedGeminiModel) continue;
+        const retryRes = await callGeminiModel(
+          candidate,
           room.tag,
           contents,
           room.abortController.signal
         );
+        if (retryRes.ok) {
+          console.log(`[CHAT-AI] Locked active Gemini model: ${candidate}`);
+          resolvedGeminiModel = candidate;
+          response = retryRes;
+          break;
+        }
       }
     }
 
