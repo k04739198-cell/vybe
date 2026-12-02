@@ -4,8 +4,11 @@
 
 const { banIp } = require('./supabase/client');
 
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
-const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
+const DEFAULT_GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
+
+let resolvedGeminiModel = DEFAULT_GEMINI_MODEL;
+let hasDiscoveredModel = false;
 
 const MAX_AI_REPLIES_PER_ROOM = 30;
 const MAX_HISTORY_MESSAGES = 12;
@@ -151,6 +154,69 @@ function generateFallbackReply(userText, tag, history) {
   ]);
 }
 
+async function discoverAvailableFlashModel(signal) {
+  if (!GEMINI_API_KEY) return DEFAULT_GEMINI_MODEL;
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(GEMINI_API_KEY)}`,
+      { signal }
+    );
+    if (!res.ok) return DEFAULT_GEMINI_MODEL;
+    const data = await res.json();
+    const candidates = (data.models || [])
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => m.name.replace(/^models\//, ''));
+
+    const preferredOrder = [
+      'gemini-2.5-flash-lite',
+      'gemini-2.5-flash',
+      'gemini-2.0-flash-lite',
+      'gemini-2.0-flash',
+      'gemini-1.5-flash-latest',
+      'gemini-1.5-flash',
+    ];
+    for (const pref of preferredOrder) {
+      if (candidates.includes(pref)) return pref;
+    }
+    const anyFlash = candidates.find((name) => name.includes('flash') && !name.includes('thinking') && !name.includes('image'));
+    if (anyFlash) return anyFlash;
+    return candidates[0] || DEFAULT_GEMINI_MODEL;
+  } catch {
+    return DEFAULT_GEMINI_MODEL;
+  }
+}
+
+function buildGenerationConfig(modelName) {
+  const config = {
+    temperature: 0.9,
+    maxOutputTokens: 100,
+    topP: 0.95,
+  };
+  if (modelName.includes('2.5')) {
+    config.thinkingConfig = { thinkingBudget: 0 };
+  }
+  return config;
+}
+
+async function callGeminiModel(modelName, tag, contents, signal) {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    modelName
+  )}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+
+  return fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal,
+    body: JSON.stringify({
+      systemInstruction: {
+        parts: [{ text: buildSystemInstruction(tag) }],
+      },
+      contents,
+      generationConfig: buildGenerationConfig(modelName),
+    }),
+  });
+}
+
 async function generateLlmReply(room) {
   if (!GEMINI_API_KEY) {
     const lastUserMsg = [...room.history].reverse().find((m) => m.role === 'user');
@@ -158,7 +224,7 @@ async function generateLlmReply(room) {
   }
 
   room.abortController = new AbortController();
-  const timeoutId = setTimeout(() => room.abortController?.abort(), 6500);
+  const timeoutId = setTimeout(() => room.abortController?.abort(), 7500);
 
   try {
     // Normalize turn history so Gemini always sees alternating user/model turns starting with user
@@ -176,38 +242,40 @@ async function generateLlmReply(room) {
       contents.unshift({ role: 'user', parts: [{ text: '(joined the chat)' }] });
     }
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      GEMINI_MODEL
-    )}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+    let response = await callGeminiModel(
+      resolvedGeminiModel,
+      room.tag,
+      contents,
+      room.abortController.signal
+    );
 
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: room.abortController.signal,
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: buildSystemInstruction(room.tag) }],
-        },
-        contents,
-        generationConfig: {
-          temperature: 0.9,
-          maxOutputTokens: 100,
-          topP: 0.95,
-          thinkingConfig: { thinkingBudget: 0 },
-        },
-      }),
-    });
+    // If model returns 404 (or 400 model mismatch), discover available Flash model once and retry
+    if ((response.status === 404 || response.status === 400) && !hasDiscoveredModel) {
+      hasDiscoveredModel = true;
+      const discovered = await discoverAvailableFlashModel(room.abortController.signal);
+      if (discovered && discovered !== resolvedGeminiModel) {
+        console.log(`[CHAT-AI] Switched Gemini model from ${resolvedGeminiModel} -> ${discovered}`);
+        resolvedGeminiModel = discovered;
+        response = await callGeminiModel(
+          resolvedGeminiModel,
+          room.tag,
+          contents,
+          room.abortController.signal
+        );
+      }
+    }
 
     clearTimeout(timeoutId);
 
     if (!response.ok) {
-      throw new Error(`Gemini HTTP ${response.status}`);
+      const errBody = await response.text().catch(() => '');
+      throw new Error(`Gemini HTTP ${response.status} (${resolvedGeminiModel}): ${errBody.slice(0, 160)}`);
     }
 
     const data = await response.json();
     const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!rawText || typeof rawText !== 'string') {
-      throw new Error('Empty Gemini reply');
+      throw new Error(`Empty Gemini reply (${resolvedGeminiModel})`);
     }
 
     // Sanitize formatting so replies look like genuine short chat messages
