@@ -46,12 +46,15 @@ export default function ChatScreen({
   onSwitchToVideo,
 }: ChatScreenProps) {
   const [inputText, setInputText] = useState('');
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const threadRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  // Auto-scroll to latest message or typing indicator cleanly without hijacking swipe/scroll
+  // Auto-scroll only the inner message thread so the outer viewport never shifts
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = threadRef.current;
+    if (el) {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    }
   }, [messages, isPartnerTyping, chatStatus]);
 
   // Esc key shortcut on desktop for quick Next stranger
@@ -155,7 +158,7 @@ export default function ChatScreen({
         )}
 
         {/* Scrollable Chat Thread (Normal vertical scroll — no swipe-to-skip conflicts) */}
-        <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 space-y-3">
+        <div ref={threadRef} className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 space-y-3">
           {chatStatus === 'searching' ? (
             <div className="h-full flex flex-col items-center justify-center text-center p-6">
               <div className="relative mb-5">
@@ -249,8 +252,6 @@ export default function ChatScreen({
                   </button>
                 </div>
               )}
-
-              <div ref={messagesEndRef} />
             </>
           )}
         </div>
