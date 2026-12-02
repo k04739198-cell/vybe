@@ -5,7 +5,7 @@
 const { banIp } = require('./supabase/client');
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
-const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite';
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
 
 const MAX_AI_REPLIES_PER_ROOM = 30;
 const MAX_HISTORY_MESSAGES = 12;
@@ -161,10 +161,20 @@ async function generateLlmReply(room) {
   const timeoutId = setTimeout(() => room.abortController?.abort(), 6500);
 
   try {
-    const contents = room.history.slice(-MAX_HISTORY_MESSAGES).map((msg) => ({
-      role: msg.role === 'user' ? 'user' : 'model',
-      parts: [{ text: msg.text }],
-    }));
+    // Normalize turn history so Gemini always sees alternating user/model turns starting with user
+    const contents = [];
+    for (const msg of room.history.slice(-MAX_HISTORY_MESSAGES)) {
+      const role = msg.role === 'user' ? 'user' : 'model';
+      const last = contents[contents.length - 1];
+      if (last && last.role === role) {
+        last.parts[0].text += `\n${msg.text}`;
+      } else {
+        contents.push({ role, parts: [{ text: msg.text }] });
+      }
+    }
+    if (contents.length === 0 || contents[0].role !== 'user') {
+      contents.unshift({ role: 'user', parts: [{ text: '(joined the chat)' }] });
+    }
 
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       GEMINI_MODEL
@@ -181,8 +191,9 @@ async function generateLlmReply(room) {
         contents,
         generationConfig: {
           temperature: 0.9,
-          maxOutputTokens: 80,
+          maxOutputTokens: 100,
           topP: 0.95,
+          thinkingConfig: { thinkingBudget: 0 },
         },
       }),
     });
@@ -210,6 +221,7 @@ async function generateLlmReply(room) {
   } catch (err) {
     clearTimeout(timeoutId);
     if (err.name === 'AbortError') return null;
+    console.warn('[CHAT-AI] Gemini fallback used:', err.message);
     const lastUserMsg = [...room.history].reverse().find((m) => m.role === 'user');
     return generateFallbackReply(lastUserMsg?.text || '', room.tag, room.history);
   } finally {

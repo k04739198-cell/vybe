@@ -17,7 +17,7 @@ export default function Home() {
   const [isTermsOpen, setIsTermsOpen] = useState(false);
   const [isReportOpen, setIsReportOpen] = useState(false);
   const [view, setView] = useState<'entry' | 'session'>('entry');
-  const [selectedMode, setSelectedMode] = useState<VybeMode>('video');
+  const [selectedMode, setSelectedMode] = useState<VybeMode>('chat');
   const [selectedTag, setSelectedTag] = useState<InterestTag>('all');
 
   useEffect(() => {

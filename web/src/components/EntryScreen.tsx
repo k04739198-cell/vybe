@@ -77,7 +77,6 @@ export default function EntryScreen({
               </span>
               <span className="h-2 w-2 rounded-full bg-violet-500 animate-pulse" />
             </div>
-            <p className="text-[10px] text-gray-400 font-medium -mt-0.5">South Asia Live</p>
           </div>
         </div>
 
@@ -95,26 +94,12 @@ export default function EntryScreen({
 
       {/* Main Content Card */}
       <main className="relative z-10 flex flex-col items-center max-w-md w-full mx-auto my-auto text-center py-4">
-        {/* Mode Switcher: Live Video vs Text Chat */}
+        {/* Mode Switcher: Text Chat first, Live Video second */}
         <div
           className="mb-5 inline-grid grid-cols-2 p-1 rounded-2xl bg-[#14141E] border border-white/10 shadow-lg w-full max-w-[260px]"
           role="tablist"
           aria-label="Choose chat mode"
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={selectedMode === 'video'}
-            onClick={() => onSelectMode('video')}
-            className={`flex items-center justify-center space-x-1.5 py-2 px-3 rounded-xl text-xs font-bold transition-all ${
-              selectedMode === 'video'
-                ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-md shadow-violet-600/30'
-                : 'text-gray-400 hover:text-white'
-            }`}
-          >
-            <Video className="h-3.5 w-3.5" />
-            <span>Live Video</span>
-          </button>
           <button
             type="button"
             role="tab"
@@ -128,6 +113,20 @@ export default function EntryScreen({
           >
             <MessageSquare className="h-3.5 w-3.5" />
             <span>Text Chat</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={selectedMode === 'video'}
+            onClick={() => onSelectMode('video')}
+            className={`flex items-center justify-center space-x-1.5 py-2 px-3 rounded-xl text-xs font-bold transition-all ${
+              selectedMode === 'video'
+                ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-md shadow-violet-600/30'
+                : 'text-gray-400 hover:text-white'
+            }`}
+          >
+            <Video className="h-3.5 w-3.5" />
+            <span>Live Video</span>
           </button>
         </div>
 
