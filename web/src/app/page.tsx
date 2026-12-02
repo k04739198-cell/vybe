@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import AgeGateModal from '@/components/AgeGateModal';
 import TermsModal from '@/components/TermsModal';
 import ReportModal from '@/components/ReportModal';
@@ -19,6 +19,10 @@ export default function Home() {
   const [view, setView] = useState<'entry' | 'session'>('entry');
   const [selectedMode, setSelectedMode] = useState<VybeMode>('video');
   const [selectedTag, setSelectedTag] = useState<InterestTag>('all');
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [view]);
 
   const {
     status,
