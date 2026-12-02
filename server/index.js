@@ -25,6 +25,12 @@ const {
   shouldTriggerDecoy,
   executeDecoyTrigger,
 } = require('./decoyManager');
+const {
+  isAiRoom,
+  cleanupAiRoom,
+  startAiChatRoom,
+  handleAiUserMessage,
+} = require('./chatAiManager');
 
 const app = express();
 const server = http.createServer(app);
@@ -216,6 +222,12 @@ function tryMatchUsers() {
       const userB = waitingQueue[j];
       if (!userB) continue;
 
+      const modeA = userA.mode || 'video';
+      const modeB = userB.mode || 'video';
+      if (modeA !== modeB) {
+        continue;
+      }
+
       const skipsA = recentSkips.get(userA.socketId);
       if (skipsA && skipsA.has(userB.socketId)) {
         continue;
@@ -236,6 +248,7 @@ function tryMatchUsers() {
         activeRooms.set(roomId, {
           peer1: userA.socketId,
           peer2: userB.socketId,
+          mode: modeA,
           startedAt: Date.now(),
         });
 
@@ -243,13 +256,16 @@ function tryMatchUsers() {
         socketToRoom.set(userB.socketId, roomId);
 
         recordSkip(userA.socketId, userB.socketId);
-        recordRealMatch(userA.socketId, userB.socketId);
+        if (modeA === 'video') {
+          recordRealMatch(userA.socketId, userB.socketId);
+        }
 
         io.to(userA.socketId).emit('matched', {
           roomId,
           initiator: true,
           partnerId: userB.socketId,
           partnerTag: userB.tag,
+          mode: modeA,
         });
 
         io.to(userB.socketId).emit('matched', {
@@ -257,10 +273,11 @@ function tryMatchUsers() {
           initiator: false,
           partnerId: userA.socketId,
           partnerTag: userA.tag,
+          mode: modeB,
         });
 
-        trackEvent('real_match', { tagA: userA.tag, tagB: userB.tag });
-        console.log(`[MATCH] Created ${roomId} between ${userA.socketId} and ${userB.socketId}`);
+        trackEvent('real_match', { mode: modeA, tagA: userA.tag, tagB: userB.tag });
+        console.log(`[MATCH:${modeA}] Created ${roomId} between ${userA.socketId} and ${userB.socketId}`);
         return true;
       }
     }
@@ -282,6 +299,8 @@ function recordSkip(idA, idB) {
 }
 
 function leaveRoom(socketId) {
+  cleanupAiRoom(socketId);
+
   const roomId = socketToRoom.get(socketId);
   if (!roomId) return;
 
@@ -335,7 +354,7 @@ io.on('connection', async (socket) => {
     next();
   });
 
-  socket.on('join-queue', ({ tag = 'all' } = {}) => {
+  socket.on('join-queue', ({ tag = 'all', mode = 'video' } = {}) => {
     // Check if user is on anti-bot skip cooldown
     const cooldown = getSocketCooldown(socket.id);
     if (cooldown.onCooldown) {
@@ -349,11 +368,38 @@ io.on('connection', async (socket) => {
     leaveRoom(socket.id);
     leaveQueue(socket.id);
 
+    const normalizedMode = mode === 'chat' ? 'chat' : 'video';
+
+    if (normalizedMode === 'chat') {
+      waitingQueue.push({
+        socketId: socket.id,
+        tag: tag || 'all',
+        mode: 'chat',
+        joinedAt: Date.now(),
+      });
+
+      socket.emit('queue-status', { status: 'waiting', position: waitingQueue.length, mode: 'chat' });
+      const matched = tryMatchUsers();
+      if (!matched) {
+        setTimeout(() => {
+          if (
+            waitingQueue.some((u) => u.socketId === socket.id && u.mode === 'chat') &&
+            !socketToRoom.has(socket.id)
+          ) {
+            leaveQueue(socket.id);
+            startAiChatRoom(socket, io, tag || 'all', clientIp);
+          }
+        }, 900);
+      }
+      return;
+    }
+
     const session = recordJoinQueue(socket.id);
 
     waitingQueue.push({
       socketId: socket.id,
       tag: tag || 'all',
+      mode: 'video',
       joinedAt: Date.now(),
     });
 
@@ -393,7 +439,22 @@ io.on('connection', async (socket) => {
     }
   });
 
-  socket.on('send-message', ({ roomId, message }) => {
+  socket.on('typing', ({ roomId, isTyping }) => {
+    const room = activeRooms.get(roomId);
+    if (!room) return;
+
+    const partnerId = room.peer1 === socket.id ? room.peer2 : room.peer1;
+    if (partnerId) {
+      io.to(partnerId).emit('partner-typing', { isTyping: Boolean(isTyping) });
+    }
+  });
+
+  socket.on('send-message', async ({ roomId, message }) => {
+    if (isAiRoom(roomId)) {
+      await handleAiUserMessage(socket, io, roomId, message);
+      return;
+    }
+
     const room = activeRooms.get(roomId);
     if (!room) return;
 
@@ -407,7 +468,12 @@ io.on('connection', async (socket) => {
     }
   });
 
-  socket.on('skip', () => {
+  socket.on('leave-session', () => {
+    leaveRoom(socket.id);
+    leaveQueue(socket.id);
+  });
+
+  socket.on('skip', ({ mode } = {}) => {
     // Spam prevention: check if user skipped 20+ times in <60 seconds
     const cooldown = recordSkipAndCheckCooldown(socket.id);
     if (cooldown.onCooldown) {
@@ -417,7 +483,9 @@ io.on('connection', async (socket) => {
       });
     }
 
-    recordUserSkip(socket.id);
+    if (mode !== 'chat') {
+      recordUserSkip(socket.id);
+    }
     leaveRoom(socket.id);
     leaveQueue(socket.id);
   });

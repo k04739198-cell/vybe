@@ -1,5 +1,7 @@
 export type InterestTag = 'all' | 'chat' | 'flirt' | '18+' | 'music' | 'gaming' | 'desi';
 
+export type VybeMode = 'video' | 'chat';
+
 export type ConnectionStatus =
   | 'idle'
   | 'requesting-permission'

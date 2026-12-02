@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ChevronDown, HelpCircle, ShieldCheck, Zap, Sparkles, UserCheck } from 'lucide-react';
+import { ChevronDown, HelpCircle, ShieldCheck, Zap, Sparkles, UserCheck, MessageSquare } from 'lucide-react';
 
 interface FaqItem {
   id: string;
@@ -15,28 +15,35 @@ export const FAQ_DATA: FaqItem[] = [
     id: 'how-it-works',
     question: 'How does Vybe work?',
     answer:
-      'Vybe connects you to real people across South Asia through instant 1-on-1 live video chat. Simply tap "Start Scrolling" to enter the matchmaking queue. Our lightning-fast peer-to-peer WebRTC network pairs you with a random stranger in seconds. If you want to meet someone new, just swipe up to skip to the next person—just like scrolling through Reels or TikTok.',
+      'Vybe lets you meet strangers across South Asia through either 1-on-1 Live Video or Anonymous Text Chat. Pick your mode on the homepage: Live Video pairs you over encrypted peer-to-peer WebRTC with a Reels-style swipe-up skip, while Text Chat connects you instantly with no camera required and a dedicated Next button.',
     icon: <Zap className="h-4 w-4 text-violet-400" />,
+  },
+  {
+    id: 'text-chat-no-camera',
+    question: 'Can I text chat on Vybe without a camera?',
+    answer:
+      'Yes! Select "Text Chat" on the Vybe homepage to start 1-on-1 anonymous text conversations immediately without enabling camera or microphone permissions. You can scroll freely through your messages and tap Next anytime.',
+    icon: <MessageSquare className="h-4 w-4 text-violet-300" />,
   },
   {
     id: 'is-it-free',
     question: 'Is Vybe free?',
     answer:
-      'Yes, Vybe is 100% free to use. There are no subscriptions, paywalls, or hidden charges. You can hop on, video chat with real people, and meet strangers whenever you want without ever entering credit card details.',
+      'Yes, Vybe is 100% free to use for both random video chat and text chat. There are no subscriptions, paywalls, or hidden charges—meet strangers whenever you want without ever entering credit card details.',
     icon: <Sparkles className="h-4 w-4 text-fuchsia-400" />,
   },
   {
     id: 'do-i-need-to-sign-up',
     question: 'Do I need to sign up for Vybe?',
     answer:
-      'No. You do not need to create an account, register, or sign in to use Vybe. We believe in total spontaneity and zero friction—just grant camera and microphone permission in your browser, and you are ready to start vybing instantly.',
+      'No. You do not need to create an account, register, or sign in to use Vybe. Open the site, pick Live Video or Text Chat, and start connecting instantly.',
     icon: <UserCheck className="h-4 w-4 text-pink-400" />,
   },
   {
     id: 'is-it-safe',
     question: 'Is Vybe safe?',
     answer:
-      'Safety is our top priority. All video calls are transmitted directly peer-to-peer using encrypted WebRTC connections, meaning your live video is never stored on our servers. We enforce a strict 18+ age gate, automated PhotoDNA content scanning, proactive NCMEC CyberTipline escalation, zero personal data (PII) retention, and 1-tap instant user reporting with automatic ban enforcement.',
+      'Safety is our top priority. Video calls are transmitted directly peer-to-peer using encrypted WebRTC connections, meaning live video is never stored on our servers. We enforce a strict 18+ age gate, automated PhotoDNA screening, proactive NCMEC CyberTipline escalation, zero personal data (PII) retention, and 1-tap instant user reporting with automatic ban enforcement across both video and text chat.',
     icon: <ShieldCheck className="h-4 w-4 text-emerald-400" />,
   },
 ];

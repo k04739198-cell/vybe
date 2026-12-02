@@ -6,8 +6,10 @@ import TermsModal from '@/components/TermsModal';
 import ReportModal from '@/components/ReportModal';
 import EntryScreen from '@/components/EntryScreen';
 import VideoScreen from '@/components/VideoScreen';
+import ChatScreen from '@/components/ChatScreen';
 import { useWebRTC } from '@/hooks/useWebRTC';
-import { InterestTag, ReportReason } from '@/lib/types';
+import { useChat } from '@/hooks/useChat';
+import { InterestTag, ReportReason, VybeMode } from '@/lib/types';
 import { webApplicationSchema, faqPageSchema } from '@/lib/structuredData';
 
 export default function Home() {
@@ -15,6 +17,7 @@ export default function Home() {
   const [isTermsOpen, setIsTermsOpen] = useState(false);
   const [isReportOpen, setIsReportOpen] = useState(false);
   const [view, setView] = useState<'entry' | 'session'>('entry');
+  const [selectedMode, setSelectedMode] = useState<VybeMode>('video');
   const [selectedTag, setSelectedTag] = useState<InterestTag>('all');
 
   const {
@@ -34,6 +37,7 @@ export default function Home() {
     initLocalStream,
     findNextMatch,
     skipCurrent,
+    leaveVideoSession,
     sendMessage,
     toggleAudio,
     toggleVideo,
@@ -41,9 +45,32 @@ export default function Home() {
     reportUser,
     dismissAdCard,
     onPreviewFinished,
-  } = useWebRTC();
+  } = useWebRTC(selectedMode === 'video');
 
-  const handleStartVybing = async (tag: InterestTag) => {
+  const {
+    chatStatus,
+    currentTag: chatCurrentTag,
+    partnerTag: chatPartnerTag,
+    messages: chatMessages,
+    isPartnerTyping,
+    cooldownSeconds: chatCooldownSeconds,
+    cooldownMessage: chatCooldownMessage,
+    findNextChat,
+    skipChat,
+    leaveChatSession,
+    sendChatMessage,
+    notifyTyping,
+    reportChatUser,
+  } = useChat(selectedMode === 'chat');
+
+  const handleStartVybing = async (tag: InterestTag, mode: VybeMode) => {
+    setSelectedMode(mode);
+    if (mode === 'chat') {
+      setView('session');
+      findNextChat(tag);
+      return;
+    }
+
     let stream = localStream;
     if (!stream) {
       stream = await initLocalStream();
@@ -53,11 +80,25 @@ export default function Home() {
   };
 
   const handleLeaveSession = () => {
+    if (selectedMode === 'chat') {
+      leaveChatSession();
+    } else {
+      leaveVideoSession();
+    }
     setView('entry');
   };
 
+  const handleSwitchFromChatToVideo = async () => {
+    leaveChatSession();
+    await handleStartVybing(chatCurrentTag, 'video');
+  };
+
   const handleReportAndSkip = (reason: ReportReason, notes?: string) => {
-    reportUser(reason, notes);
+    if (selectedMode === 'chat') {
+      reportChatUser(reason, notes);
+    } else {
+      reportUser(reason, notes);
+    }
     setIsReportOpen(false);
   };
 
@@ -97,17 +138,35 @@ export default function Home() {
         onReportAndSkip={handleReportAndSkip}
       />
 
-      {/* View Switcher: Entry Screen vs Video Session */}
+      {/* View Switcher: Entry Screen vs Video Session vs Text Chat Session */}
       {view === 'entry' ? (
         <EntryScreen
           onStart={handleStartVybing}
           selectedTag={selectedTag}
           onSelectTag={setSelectedTag}
+          selectedMode={selectedMode}
+          onSelectMode={setSelectedMode}
           localStream={localStream}
           onOpenTerms={() => setIsTermsOpen(true)}
           onlineCount={onlineCount}
           onRequestPermissions={initLocalStream}
           permissionDenied={status === 'permission-denied'}
+        />
+      ) : selectedMode === 'chat' ? (
+        <ChatScreen
+          chatStatus={chatStatus}
+          currentTag={chatCurrentTag}
+          partnerTag={chatPartnerTag}
+          messages={chatMessages}
+          isPartnerTyping={isPartnerTyping}
+          cooldownSeconds={chatCooldownSeconds}
+          cooldownMessage={chatCooldownMessage}
+          onNext={skipChat}
+          onSendMessage={sendChatMessage}
+          onTyping={notifyTyping}
+          onOpenReport={() => setIsReportOpen(true)}
+          onLeave={handleLeaveSession}
+          onSwitchToVideo={handleSwitchFromChatToVideo}
         />
       ) : (
         <VideoScreen

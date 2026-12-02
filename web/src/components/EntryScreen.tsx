@@ -9,14 +9,18 @@ import {
   Zap,
   Globe2,
   Lock,
+  Video,
+  MessageSquare,
 } from 'lucide-react';
-import { InterestTag } from '@/lib/types';
+import { InterestTag, VybeMode } from '@/lib/types';
 import FaqSection from './FaqSection';
 
 interface EntryScreenProps {
-  onStart: (tag: InterestTag) => void;
+  onStart: (tag: InterestTag, mode: VybeMode) => void;
   selectedTag: InterestTag;
   onSelectTag: (tag: InterestTag) => void;
+  selectedMode: VybeMode;
+  onSelectMode: (mode: VybeMode) => void;
   localStream: MediaStream | null;
   onOpenTerms: () => void;
   onlineCount: number;
@@ -38,6 +42,8 @@ export default function EntryScreen({
   onStart,
   selectedTag,
   onSelectTag,
+  selectedMode,
+  onSelectMode,
   localStream,
   onlineCount,
   onRequestPermissions,
@@ -89,64 +95,117 @@ export default function EntryScreen({
 
       {/* Main Content Card */}
       <main className="relative z-10 flex flex-col items-center max-w-md w-full mx-auto my-auto text-center py-4">
-        {/* Camera Preview / Permission Prompt Box */}
-        <div className="relative w-44 h-44 md:w-52 md:h-52 rounded-3xl overflow-hidden border border-white/10 bg-[#14141E] shadow-2xl flex items-center justify-center group mb-6">
-          {localStream ? (
-            <>
-              <video
-                ref={videoRef}
-                autoPlay
-                playsInline
-                muted
-                className="w-full h-full object-cover -scale-x-100"
-              />
-              <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between px-3 py-1 rounded-full bg-black/60 backdrop-blur-md text-[11px] text-gray-300">
-                <span className="flex items-center space-x-1 text-emerald-400 font-medium">
-                  <Camera className="h-3 w-3" />
-                  <span>Ready</span>
-                </span>
-                <span className="text-gray-400 text-[10px]">Self Preview</span>
-              </div>
-            </>
-          ) : permissionDenied ? (
-            <div className="p-4 flex flex-col items-center space-y-2">
-              <CameraOff className="h-8 w-8 text-rose-500" />
-              <p className="text-xs font-semibold text-rose-400">Camera Access Denied</p>
-              <p className="text-[11px] text-gray-400 leading-snug">
-                Please allow camera permissions in your browser settings to vybe.
-              </p>
-              <button
-                onClick={onRequestPermissions}
-                className="mt-1 px-3 py-1 rounded-lg bg-white/10 text-[11px] text-white hover:bg-white/20 transition-colors"
-              >
-                Retry Permission
-              </button>
-            </div>
-          ) : (
-            <div className="p-4 flex flex-col items-center space-y-2">
-              <div className="h-12 w-12 rounded-2xl bg-violet-600/20 flex items-center justify-center text-violet-400">
-                <Camera className="h-6 w-6" />
-              </div>
-              <p className="text-xs font-semibold text-gray-200">Camera & Mic Required</p>
-              <p className="text-[11px] text-gray-400 leading-snug">
-                Preview yourself before matching with strangers
-              </p>
-              <button
-                onClick={onRequestPermissions}
-                className="mt-1 px-3.5 py-1.5 rounded-full bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white shadow-md shadow-violet-600/30 transition-all active:scale-95"
-              >
-                Enable Camera
-              </button>
-            </div>
-          )}
+        {/* Mode Switcher: Live Video vs Text Chat */}
+        <div
+          className="mb-5 inline-grid grid-cols-2 p-1 rounded-2xl bg-[#14141E] border border-white/10 shadow-lg w-full max-w-[260px]"
+          role="tablist"
+          aria-label="Choose chat mode"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={selectedMode === 'video'}
+            onClick={() => onSelectMode('video')}
+            className={`flex items-center justify-center space-x-1.5 py-2 px-3 rounded-xl text-xs font-bold transition-all ${
+              selectedMode === 'video'
+                ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-md shadow-violet-600/30'
+                : 'text-gray-400 hover:text-white'
+            }`}
+          >
+            <Video className="h-3.5 w-3.5" />
+            <span>Live Video</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={selectedMode === 'chat'}
+            onClick={() => onSelectMode('chat')}
+            className={`flex items-center justify-center space-x-1.5 py-2 px-3 rounded-xl text-xs font-bold transition-all ${
+              selectedMode === 'chat'
+                ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-md shadow-violet-600/30'
+                : 'text-gray-400 hover:text-white'
+            }`}
+          >
+            <MessageSquare className="h-3.5 w-3.5" />
+            <span>Text Chat</span>
+          </button>
         </div>
+
+        {selectedMode === 'video' ? (
+          /* Camera Preview / Permission Prompt Box */
+          <div className="relative w-44 h-44 md:w-52 md:h-52 rounded-3xl overflow-hidden border border-white/10 bg-[#14141E] shadow-2xl flex items-center justify-center group mb-6">
+            {localStream ? (
+              <>
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className="w-full h-full object-cover -scale-x-100"
+                />
+                <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between px-3 py-1 rounded-full bg-black/60 backdrop-blur-md text-[11px] text-gray-300">
+                  <span className="flex items-center space-x-1 text-emerald-400 font-medium">
+                    <Camera className="h-3 w-3" />
+                    <span>Ready</span>
+                  </span>
+                  <span className="text-gray-400 text-[10px]">Self Preview</span>
+                </div>
+              </>
+            ) : permissionDenied ? (
+              <div className="p-4 flex flex-col items-center space-y-2">
+                <CameraOff className="h-8 w-8 text-rose-500" />
+                <p className="text-xs font-semibold text-rose-400">Camera Access Denied</p>
+                <p className="text-[11px] text-gray-400 leading-snug">
+                  Please allow camera permissions in your browser settings to vybe.
+                </p>
+                <button
+                  onClick={onRequestPermissions}
+                  className="mt-1 px-3 py-1 rounded-lg bg-white/10 text-[11px] text-white hover:bg-white/20 transition-colors"
+                >
+                  Retry Permission
+                </button>
+              </div>
+            ) : (
+              <div className="p-4 flex flex-col items-center space-y-2">
+                <div className="h-12 w-12 rounded-2xl bg-violet-600/20 flex items-center justify-center text-violet-400">
+                  <Camera className="h-6 w-6" />
+                </div>
+                <p className="text-xs font-semibold text-gray-200">Camera & Mic Required</p>
+                <p className="text-[11px] text-gray-400 leading-snug">
+                  Preview yourself before matching with strangers
+                </p>
+                <button
+                  onClick={onRequestPermissions}
+                  className="mt-1 px-3.5 py-1.5 rounded-full bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white shadow-md shadow-violet-600/30 transition-all active:scale-95"
+                >
+                  Enable Camera
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          /* Text Chat Hero Card (No Camera Required) */
+          <div className="relative w-44 h-44 md:w-52 md:h-52 rounded-3xl overflow-hidden border border-white/10 bg-[#14141E] shadow-2xl flex items-center justify-center mb-6">
+            <div className="p-4 flex flex-col items-center space-y-2.5">
+              <div className="h-14 w-14 rounded-2xl bg-gradient-to-tr from-violet-600/30 to-fuchsia-600/30 border border-violet-500/30 flex items-center justify-center text-violet-300 shadow-lg">
+                <MessageSquare className="h-7 w-7" />
+              </div>
+              <p className="text-xs font-bold text-white">Anonymous Text Chat</p>
+              <p className="text-[11px] text-gray-400 leading-snug">
+                No camera or mic needed. Chat 1-on-1 instantly.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Headline */}
         <h1 className="text-2xl md:text-3xl font-black tracking-tight text-white">
           Every stranger is a <span className="bg-gradient-to-r from-violet-400 via-fuchsia-400 to-pink-400 bg-clip-text text-transparent">Vybe</span> away
         </h1>
         <p className="mt-1.5 text-xs md:text-sm text-gray-400">
-          No sign up. Instant live video. Swipe to meet South Asia.
+          {selectedMode === 'video'
+            ? 'No sign up. Instant live video. Swipe to meet South Asia.'
+            : 'No sign up. No camera needed. Instant stranger text chat.'}
         </p>
 
         {/* Interest Tag Chips */}
@@ -184,14 +243,20 @@ export default function EntryScreen({
         {/* Primary CTA: Start Vybing */}
         <div className="mt-7 w-full">
           <button
-            onClick={() => onStart(selectedTag)}
+            onClick={() => onStart(selectedTag, selectedMode)}
             className="w-full py-4 px-8 rounded-2xl bg-gradient-to-r from-violet-600 via-fuchsia-600 to-pink-600 text-white font-extrabold text-base tracking-wide shadow-xl glow-btn transition-all duration-300 active:scale-[0.98] flex items-center justify-center space-x-2"
           >
-            <span>Start Scrolling</span>
-            <Zap className="h-5 w-5 fill-white" />
+            <span>{selectedMode === 'video' ? 'Start Scrolling' : 'Start Text Chat'}</span>
+            {selectedMode === 'video' ? (
+              <Zap className="h-5 w-5 fill-white" />
+            ) : (
+              <MessageSquare className="h-5 w-5" />
+            )}
           </button>
           <p className="mt-2 text-center text-[11px] text-gray-400">
-            Swipe up through live faces — just like Reels
+            {selectedMode === 'video'
+              ? 'Swipe up through live faces — just like Reels'
+              : 'Dedicated Next button · Scroll freely without accidental skips'}
           </p>
         </div>
 
