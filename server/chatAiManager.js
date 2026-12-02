@@ -9,6 +9,49 @@ const DEFAULT_GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite
 
 let resolvedGeminiModel = DEFAULT_GEMINI_MODEL;
 let cachedCandidateModels = null;
+let warmUpPromise = null;
+
+async function warmUpGeminiModel() {
+  if (!GEMINI_API_KEY) return null;
+  if (warmUpPromise) return warmUpPromise;
+
+  warmUpPromise = (async () => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const candidates = await discoverFlashModelCandidates(ctrl.signal);
+      console.log('[CHAT-AI] Discovered Flash candidates:', candidates.slice(0, 6).join(', '));
+      for (const candidate of candidates.slice(0, 6)) {
+        const probeRes = await callGeminiModel(
+          candidate,
+          'all',
+          [{ role: 'user', parts: [{ text: 'hi' }] }],
+          ctrl.signal
+        );
+        if (probeRes.ok) {
+          resolvedGeminiModel = candidate;
+          console.log(`[CHAT-AI] Active Gemini model ready: ${candidate}`);
+          return candidate;
+        }
+        const errSnippet = await probeRes.text().catch(() => '');
+        console.warn(`[CHAT-AI] Probe ${candidate} -> HTTP ${probeRes.status}: ${errSnippet.slice(0, 100)}`);
+      }
+      console.warn('[CHAT-AI] No Flash candidate succeeded during startup probe.');
+      return null;
+    } catch (err) {
+      console.warn('[CHAT-AI] Startup probe failed:', err.message);
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  })();
+
+  return warmUpPromise;
+}
+
+if (GEMINI_API_KEY) {
+  warmUpGeminiModel();
+}
 
 const MAX_AI_REPLIES_PER_ROOM = 30;
 const MAX_HISTORY_MESSAGES = 12;
@@ -77,6 +120,7 @@ function cleanupAiRoom(socketId) {
     if (room.openerTimer) clearTimeout(room.openerTimer);
     if (room.abortController) {
       try {
+        room.userAborted = true;
         room.abortController.abort();
       } catch {
         // Ignore abort errors
@@ -234,8 +278,17 @@ async function generateLlmReply(room) {
     return generateFallbackReply(lastUserMsg?.text || '', room.tag, room.history);
   }
 
+  if (warmUpPromise) {
+    await Promise.race([warmUpPromise, new Promise((r) => setTimeout(r, 2000))]);
+  }
+
   room.abortController = new AbortController();
-  const timeoutId = setTimeout(() => room.abortController?.abort(), 8500);
+  room.userAborted = false;
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    room.abortController?.abort();
+  }, 6000);
 
   try {
     // Normalize turn history so Gemini always sees alternating user/model turns starting with user
@@ -253,32 +306,12 @@ async function generateLlmReply(room) {
       contents.unshift({ role: 'user', parts: [{ text: '(joined the chat)' }] });
     }
 
-    let response = await callGeminiModel(
+    const response = await callGeminiModel(
       resolvedGeminiModel,
       room.tag,
       contents,
       room.abortController.signal
     );
-
-    // If current model returns 404/400 (e.g. retired for new users), walk discovered Flash models until one succeeds
-    if (response.status === 404 || response.status === 400) {
-      const candidates = await discoverFlashModelCandidates(room.abortController.signal);
-      for (const candidate of candidates.slice(0, 6)) {
-        if (candidate === resolvedGeminiModel) continue;
-        const retryRes = await callGeminiModel(
-          candidate,
-          room.tag,
-          contents,
-          room.abortController.signal
-        );
-        if (retryRes.ok) {
-          console.log(`[CHAT-AI] Locked active Gemini model: ${candidate}`);
-          resolvedGeminiModel = candidate;
-          response = retryRes;
-          break;
-        }
-      }
-    }
 
     clearTimeout(timeoutId);
 
@@ -303,8 +336,8 @@ async function generateLlmReply(room) {
     return cleaned || generateFallbackReply('', room.tag, room.history);
   } catch (err) {
     clearTimeout(timeoutId);
-    if (err.name === 'AbortError') return null;
-    console.warn('[CHAT-AI] Gemini fallback used:', err.message);
+    if (room.userAborted && !timedOut) return null;
+    console.warn('[CHAT-AI] Gemini fallback used:', timedOut ? 'Request timeout (6s)' : err.message);
     const lastUserMsg = [...room.history].reverse().find((m) => m.role === 'user');
     return generateFallbackReply(lastUserMsg?.text || '', room.tag, room.history);
   } finally {
@@ -407,6 +440,7 @@ async function handleAiUserMessage(socket, io, roomId, rawMessage) {
   }
   if (room.abortController) {
     try {
+      room.userAborted = true;
       room.abortController.abort();
     } catch {
       // Ignore abort errors
