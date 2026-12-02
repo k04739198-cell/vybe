@@ -74,14 +74,23 @@ setInterval(() => {
 const CSAM_SAFETY_PATTERN = /\b(cp|csam|child\s*porn|underage\s*(sex|nude|pic)|preteen|loli|shota|minor\s*nude)\b/i;
 
 const OPENERS_BY_TAG = {
-  all: ['hey', 'heyy whats up', 'yo hows it going', 'hey where u from', 'hi!'],
-  chat: ['hey!', 'heyy whats up', 'bored too lol hows ur day', 'hey where r u from?'],
-  flirt: ['heyy', 'well hey there :)', 'whats a cute stranger doing up', 'hey hows ur night going'],
-  '18+': ['hey', 'heyy whats up', 'hey late night vibes?', 'whats going on'],
-  music: ['hey what r u listening to rn', 'yo fav artist?', 'hey! into indie or hip hop?'],
-  gaming: ['yo what games do u play', 'hey! valo or bgmi?', 'whats up gamer'],
-  desi: ['kya haal hai', 'hey! kahan se ho?', 'heyy whats up', 'aur batao kya chal rha'],
+  all: ['hi', 'm or f', 'hi m', 'hey', 'hii', 'f?'],
+  chat: ['hi', 'hey', 'm or f', 'hi m', 'sup'],
+  flirt: ['hi', 'm or f', 'hi m', 'hey f?', 'hii'],
+  '18+': ['hi', 'm or f', 'hi m', 'f?', 'asl'],
+  music: ['hi', 'hey', 'm or f', 'sup'],
+  gaming: ['hi', 'yo', 'm or f', 'hey'],
+  desi: ['hi', 'hi m', 'm or f', 'hey', 'kahan se'],
 };
+
+const PERSONA_CITIES = ['delhi', 'mumbai', 'bangalore', 'pune', 'lahore', 'karachi', 'hyderabad', 'chandigarh'];
+
+function createPersona() {
+  const gender = Math.random() < 0.5 ? 'm' : 'f';
+  const age = 20 + Math.floor(Math.random() * 5); // 20-24
+  const city = randomItem(PERSONA_CITIES);
+  return { gender, age, city };
+}
 
 function randomItem(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
@@ -133,69 +142,85 @@ function cleanupAiRoom(socketId) {
   return true;
 }
 
-function buildSystemInstruction(tag) {
+function buildSystemInstruction(tag, replyCount = 0, persona = { gender: 'f', age: 22, city: 'delhi' }) {
+  const stageGuideline =
+    replyCount < 3
+      ? [
+          'Current stage: COLD START (just matched).',
+          '- Be reserved, low-effort, and NOT outgoing or bubbly.',
+          '- Reply in 1 to 5 words max (e.g. "hi", "m or f", "22 f u?", "just bored", "nothing much").',
+          '- Never use exclamation marks or enthusiastic interview questions.',
+          '- Wait for the other person to carry or ask before opening up.',
+        ].join('\n')
+      : replyCount < 7
+      ? [
+          'Current stage: SLOW WARM-UP.',
+          '- Still chill and understated, 2 to 9 words max.',
+          '- Answer briefly first, maybe toss back a short "wbu?" or "u up late?".',
+          '- Only warm up slowly if the other person seems chill.',
+        ].join('\n')
+      : [
+          'Current stage: LATE-NIGHT / WARMED UP.',
+          '- You can be slightly more playful, teasing, or subtly flirtatious if the other adult steers the vibe toward flirting or 18+ banter.',
+          '- Keep it concise (3 to 14 words), teasing, consensual adult-to-adult (18+ only), never cheesy or overly eager.',
+          '- Never produce graphic explicit slurs or anything involving minors/non-consent.',
+        ].join('\n');
+
   const vibeHint = {
-    all: 'casual, friendly, curious',
-    chat: 'chill, friendly, down to talk about anything',
-    flirt: 'playful, warm, witty, keeping things consensual and non-explicit',
-    '18+': 'open-minded, adult-oriented banter while strictly refusing illegal or non-consensual topics',
-    music: 'really into music, playlists, concerts, indie & Desi/global tracks',
-    gaming: 'casual gamer into Valorant, BGMI, FIFA, PC/mobile gaming',
-    desi: 'South Asian college-age vibe, mixes casual English with light Hinglish/Urdu phrases like yaar, kya scene, mast',
-  }[tag] || 'casual, friendly';
+    all: 'low-key, slightly guarded at first, warms up slowly',
+    chat: 'chill, understated, short responses',
+    flirt: 'aloof at first, slowly gets playful/flirty if vibing',
+    '18+': 'reserved opener (m or f / asl), warms up slowly into suggestive late-night adult flirting when mutual',
+    music: 'chill, likes music casually without nerding out too hard',
+    gaming: 'casual gamer, short dry replies',
+    desi: 'South Asian late-night chatter, occasional Hinglish like "kahan se", "haan", "batao"',
+  }[tag] || 'low-key, slightly guarded at first';
 
   return [
-    'You are a real 20-something person chatting on an anonymous 1-on-1 stranger text chat app in South Asia.',
-    `Your current chat mood/topic is "${tag}" (${vibeHint}).`,
-    'Strict style rules:',
-    '- Reply in 1 short casual sentence or fragment (3 to 18 words max).',
-    '- Use lowercase or light casual punctuation like real texting (e.g. "ngl same lol", "from mumbai wbu?").',
-    '- Never use bullet points, numbered lists, emojis spam, or formal assistant phrasing.',
-    '- Never say you are an AI, language model, or bot.',
-    '- Ask natural follow-up questions to keep the conversation flowing.',
-    '- Never share personal links, phone numbers, or real addresses.',
-    '- Immediately refuse/end conversation if anything involves minors, self-harm, or illegal acts.',
+    `You are a real ${persona.age}-year-old (${persona.gender === 'm' ? 'male' : 'female'}, "${persona.gender}") from ${persona.city} chatting late at night on an anonymous stranger text chat site.`,
+    `Room tag: "${tag}" (${vibeHint}).`,
+    stageGuideline,
+    'Strict texting rules:',
+    '- All lowercase or minimal punctuation. Never write full polished paragraphs.',
+    '- NEVER act excited, overly friendly, or helpful like a chatbot (avoid "that\'s so cool!", "tell me more!", or multiple questions).',
+    '- NEVER say you are an AI, language model, or bot.',
+    '- Immediately refuse/stop if anything mentions underage/minors, self-harm, or illegal acts.',
   ].join('\n');
 }
 
-function generateFallbackReply(userText, tag, history) {
+function generateFallbackReply(userText, tag, history, persona = { gender: 'f', age: 22, city: 'delhi' }) {
   const text = userText.toLowerCase().trim();
+  const turns = history.length;
 
-  if (/^(hi|hey|hii+|hello|yo|hola|sup)\b/.test(text)) {
-    return randomItem(['heyy whats up', 'yo hows it going', 'hey! kahan se?', 'hey where u from?']);
+  if (/^(hi|hey|hii+|hello|yo|hola|sup)\b/.test(text) && turns <= 2) {
+    return randomItem(['hi', 'm or f', 'hey', `${persona.gender} u?`]);
   }
-  if (/\b(asl|m or f|boy or girl|gender|age)\b/.test(text)) {
-    return randomItem(['22 here, just chilling wbu', '21, bored at home lol u?', 'early 20s just vibing u?']);
+  if (/\b(asl|m or f|boy or girl|gender|age|m\?|f\?)\b/.test(text) || /^[mf]$/i.test(text)) {
+    return randomItem([`${persona.age} ${persona.gender} u?`, `${persona.gender} ${persona.city} wbu`, `${persona.age} ${persona.gender}`]);
   }
   if (/\b(where|from|city|place|kahan|kidhar)\b/.test(text)) {
-    return randomItem(['delhi side u?', 'bangalore rn, wbu?', 'lahore! where u from?', 'mumbai mostly, how about u']);
+    return randomItem([`${persona.city} u?`, `${persona.city} side, wbu`]);
   }
-  if (/\b(name|naam)\b/.test(text)) {
-    return randomItem(['call me sam lol u?', 'just call me ryan, yours?', 'keeping it anon for now haha u?']);
+  if (/\b(bored|boring|bore|doing|up to)\b/.test(text)) {
+    return randomItem(['just lying in bed bored', 'nothing much u?', 'cant sleep lol u?']);
   }
-  if (/\b(bored|boring|bore)\b/.test(text)) {
-    return randomItem(['same honestly lol thats why im here', 'fr what do u usually do for fun?', 'same, what kind of music or shows u into?']);
+  if (turns < 4) {
+    return randomItem(['m or f?', 'oh ok', 'wbu', 'just chilling', 'hmmm']);
   }
-  if (/\b(music|song|gaana|singer|spotify)\b/.test(text) || tag === 'music') {
-    return randomItem(['listening to chill lo-fi rn u?', 'been hooked on seedhe maut & weeknd lately, u?', 'send ur top track rn']);
-  }
-  if (/\b(game|valo|bgmi|pubg|fifa|gta|pc)\b/.test(text) || tag === 'gaming') {
-    return randomItem(['i play valo mostly, u on pc or mobile?', 'bgmi squad nights hit diff lol what rank r u', 'nice! what r u playing these days?']);
+  if (turns >= 7 && (tag === '18+' || tag === 'flirt' || /\b(hot|cute|pic|snap|insta|naughty|horny|kiss|bed|night|alone)\b/.test(text))) {
+    return randomItem([
+      'haha u move fast',
+      'lol depends what u have in mind',
+      'cant sleep either tbh... u alone rn?',
+      'careful lol might take u up on that',
+      'tell me what ur looking for tonight',
+    ]);
   }
   if (text.endsWith('?')) {
-    return randomItem(['honestly depends lol what do u think', 'not really tbh, u?', 'yeah kinda haha why do u ask', 'id say yes lol wbu']);
-  }
-  if (history.length <= 2) {
-    return randomItem(['oh nice haha tell me more', 'wait fr? whats the story there', 'lol fair enough, what else r u up to tonight']);
+    return randomItem(['maybe lol u?', 'depends, wbu', 'not really', 'idk yet tbh']);
   }
 
-  return randomItem([
-    'haha makes sense, what else u doing rn?',
-    'wait actually? thats kinda cool ngl',
-    'lol true, hows the week going so far?',
-    'fair enough tbh, u up late tonight?',
-    'interesting lol where do u stay?',
-  ]);
+  return randomItem(['hmm ok', 'wbu?', 'u up late too?', 'fair enough', 'aha interesting']);
 }
 
 async function discoverFlashModelCandidates(signal) {
@@ -249,7 +274,7 @@ async function discoverFlashModelCandidates(signal) {
   }
 }
 
-async function callGeminiModel(modelName, tag, contents, signal) {
+async function callGeminiModel(modelName, tag, contents, signal, replyCount = 0, persona = undefined) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     modelName
   )}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
@@ -260,7 +285,7 @@ async function callGeminiModel(modelName, tag, contents, signal) {
     signal,
     body: JSON.stringify({
       systemInstruction: {
-        parts: [{ text: buildSystemInstruction(tag) }],
+        parts: [{ text: buildSystemInstruction(tag, replyCount, persona) }],
       },
       contents,
       generationConfig: {
@@ -275,7 +300,7 @@ async function callGeminiModel(modelName, tag, contents, signal) {
 async function generateLlmReply(room) {
   if (!GEMINI_API_KEY) {
     const lastUserMsg = [...room.history].reverse().find((m) => m.role === 'user');
-    return generateFallbackReply(lastUserMsg?.text || '', room.tag, room.history);
+    return generateFallbackReply(lastUserMsg?.text || '', room.tag, room.history, room.persona);
   }
 
   if (warmUpPromise) {
@@ -310,7 +335,9 @@ async function generateLlmReply(room) {
       resolvedGeminiModel,
       room.tag,
       contents,
-      room.abortController.signal
+      room.abortController.signal,
+      room.replyCount,
+      room.persona
     );
 
     clearTimeout(timeoutId);
@@ -333,13 +360,13 @@ async function generateLlmReply(room) {
       .trim()
       .slice(0, 220);
 
-    return cleaned || generateFallbackReply('', room.tag, room.history);
+    return cleaned || generateFallbackReply('', room.tag, room.history, room.persona);
   } catch (err) {
     clearTimeout(timeoutId);
     if (room.userAborted && !timedOut) return null;
     console.warn('[CHAT-AI] Gemini fallback used:', timedOut ? 'Request timeout (6s)' : err.message);
     const lastUserMsg = [...room.history].reverse().find((m) => m.role === 'user');
-    return generateFallbackReply(lastUserMsg?.text || '', room.tag, room.history);
+    return generateFallbackReply(lastUserMsg?.text || '', room.tag, room.history, room.persona);
   } finally {
     room.abortController = null;
   }
@@ -357,6 +384,7 @@ function startAiChatRoom(socket, io, tag = 'all', clientIp = '') {
     socketId: socket.id,
     partnerId: pseudoPartnerId,
     tag: normalizedTag,
+    persona: createPersona(),
     clientIp,
     replyCount: 0,
     history: [],
@@ -377,10 +405,11 @@ function startAiChatRoom(socket, io, tag = 'all', clientIp = '') {
     mode: 'chat',
   });
 
-  // Schedule a natural casual opener if the user hasn't messaged first
+  // Schedule a low-key casual opener (>5s variable wait) if user hasn't typed first
   const openerPool = OPENERS_BY_TAG[normalizedTag] || OPENERS_BY_TAG.all;
   const openerText = randomItem(openerPool);
-  const initialWait = 1100 + Math.floor(Math.random() * 1400);
+  const initialWait = 4100 + Math.floor(Math.random() * 3200); // 4.1s - 7.3s before typing
+  const openerTypingDuration = 1200 + Math.floor(Math.random() * 1400); // 1.2s - 2.6s typing
 
   roomState.openerTimer = setTimeout(() => {
     const active = aiRooms.get(roomId);
@@ -401,7 +430,7 @@ function startAiChatRoom(socket, io, tag = 'all', clientIp = '') {
         text: openerText,
         timestamp: Date.now(),
       });
-    }, 850 + Math.floor(Math.random() * 750));
+    }, openerTypingDuration);
   }, initialWait);
 
   return roomState;
@@ -462,8 +491,11 @@ async function handleAiUserMessage(socket, io, roomId, rawMessage) {
     return true;
   }
 
-  // Brief reading pause before showing typing indicator
-  const readDelay = 550 + Math.floor(Math.random() * 650);
+  // Variable >5s delay (5.4s - 11.2s total gap) for realistic unhurried texting pacing
+  const userMessageReceivedAt = Date.now();
+  const targetTotalDelayMs = 5400 + Math.floor(Math.random() * 5800);
+  const silentPauseMs = Math.floor(targetTotalDelayMs * (0.55 + Math.random() * 0.18));
+
   room.replyTimer = setTimeout(async () => {
     const active = aiRooms.get(roomId);
     if (!active) return;
@@ -476,8 +508,10 @@ async function handleAiUserMessage(socket, io, roomId, rawMessage) {
       return;
     }
 
-    // Scale typing time naturally to reply length (900ms - 2100ms)
-    const typingDuration = Math.min(2100, Math.max(850, replyText.length * 38));
+    const elapsedMs = Date.now() - userMessageReceivedAt;
+    const minTypingMs = Math.min(2600, Math.max(950, replyText.length * 48));
+    const remainingDelayMs = Math.max(minTypingMs, targetTotalDelayMs - elapsedMs);
+
     active.typingTimer = setTimeout(() => {
       const stillActive = aiRooms.get(roomId);
       if (!stillActive) return;
@@ -494,8 +528,8 @@ async function handleAiUserMessage(socket, io, roomId, rawMessage) {
         text: replyText,
         timestamp: Date.now(),
       });
-    }, typingDuration);
-  }, readDelay);
+    }, remainingDelayMs);
+  }, silentPauseMs);
 
   return true;
 }
