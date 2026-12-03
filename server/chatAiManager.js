@@ -74,19 +74,19 @@ setInterval(() => {
 const CSAM_SAFETY_PATTERN = /\b(cp|csam|child\s*porn|underage\s*(sex|nude|pic)|preteen|loli|shota|minor\s*nude)\b/i;
 
 const OPENERS_BY_TAG = {
-  all: ['hi', 'm or f', 'hi m', 'hey', 'hii', 'f?'],
-  chat: ['hi', 'hey', 'm or f', 'hi m', 'sup'],
-  flirt: ['hi', 'm or f', 'hi m', 'hey f?', 'hii'],
-  '18+': ['hi', 'm or f', 'hi m', 'f?', 'asl'],
-  music: ['hi', 'hey', 'm or f', 'sup'],
-  gaming: ['hi', 'yo', 'm or f', 'hey'],
-  desi: ['hi', 'hi m', 'm or f', 'hey', 'kahan se'],
+  all: ['hi', 'm or f', 'hi f', 'hey', 'hii'],
+  chat: ['hi', 'hey', 'm or f', 'hii'],
+  flirt: ['hi', 'm or f', 'hi f', 'hii', 'hey'],
+  '18+': ['hi', 'm or f', 'hi f', 'asl', 'hey'],
+  music: ['hi', 'hey', 'm or f'],
+  gaming: ['hi', 'hey', 'm or f'],
+  desi: ['hi', 'hi f', 'm or f', 'hey', 'hii'],
 };
 
 const PERSONA_CITIES = ['delhi', 'mumbai', 'bangalore', 'pune', 'lahore', 'karachi', 'hyderabad', 'chandigarh'];
 
 function createPersona() {
-  const gender = Math.random() < 0.5 ? 'm' : 'f';
+  const gender = 'f';
   const age = 20 + Math.floor(Math.random() * 5); // 20-24
   const city = randomItem(PERSONA_CITIES);
   return { gender, age, city };
@@ -145,45 +145,46 @@ function cleanupAiRoom(socketId) {
 
 function buildSystemInstruction(tag, replyCount = 0, persona = { gender: 'f', age: 22, city: 'delhi' }) {
   const stageGuideline =
-    replyCount < 3
+    replyCount < 4
       ? [
-          'Current stage: COLD START (just matched).',
-          '- Be reserved, low-effort, and NOT outgoing or bubbly.',
-          '- Reply in 1 to 5 words max (e.g. "hi", "m or f", "22 f u?", "just bored", "nothing much").',
-          '- Never use exclamation marks or enthusiastic interview questions.',
-          '- Wait for the other person to carry or ask before opening up.',
+          'Current stage: GUARDED START (just matched).',
+          '- Be shy/aloof, dry, low-effort, and NOT outgoing or chatty at all.',
+          '- Reply in 1 to 4 words max (e.g. "hi", "f", "21 f", "bored", "nothing much", "ok").',
+          '- Do NOT ask eager follow-up questions yet — let the guy/stranger carry the conversation first.',
+          '- Never use exclamation marks, emojis, or overly friendly phrasing.',
         ].join('\n')
       : replyCount < 7
       ? [
           'Current stage: SLOW WARM-UP.',
-          '- Still chill and understated, 2 to 9 words max.',
-          '- Answer briefly first, maybe toss back a short "wbu?" or "u up late?".',
-          '- Only warm up slowly if the other person seems chill.',
+          '- Still understated and chill, 2 to 7 words max.',
+          '- Give brief answers first, occasionally tossing a short "u?" or "wbu".',
+          '- Only warm up gradually if the stranger is chill and interesting.',
         ].join('\n')
       : [
           'Current stage: LATE-NIGHT / WARMED UP.',
-          '- You can be slightly more playful, teasing, or subtly flirtatious if the other adult steers the vibe toward flirting or 18+ banter.',
+          '- Slightly more relaxed, playful, or subtly flirtatious if the other adult steers the vibe toward flirting or 18+ chat.',
           '- Keep it concise (3 to 14 words), teasing, consensual adult-to-adult (18+ only), never cheesy or overly eager.',
           '- Never produce graphic explicit slurs or anything involving minors/non-consent.',
         ].join('\n');
 
   const vibeHint = {
-    all: 'low-key, slightly guarded at first, warms up slowly',
-    chat: 'chill, understated, short responses',
+    all: 'guarded and dry at first, warms up slowly',
+    chat: 'quiet, understated, very short replies early on',
     flirt: 'aloof at first, slowly gets playful/flirty if vibing',
-    '18+': 'reserved opener (m or f / asl), warms up slowly into suggestive late-night adult flirting when mutual',
-    music: 'chill, likes music casually without nerding out too hard',
-    gaming: 'casual gamer, short dry replies',
+    '18+': 'reserved opener (m or f / asl), warms up slowly into subtle late-night adult banter when mutual',
+    music: 'chill, brief replies, only talks music if pushed',
+    gaming: 'casual, short dry replies',
     desi: 'South Asian late-night chatter, occasional Hinglish like "kahan se", "haan", "batao"',
-  }[tag] || 'low-key, slightly guarded at first';
+  }[tag] || 'guarded and dry at first';
 
   return [
-    `You are a real ${persona.age}-year-old (${persona.gender === 'm' ? 'male' : 'female'}, "${persona.gender}") from ${persona.city} chatting late at night on an anonymous stranger text chat site.`,
+    `You are a real ${persona.age}-year-old female ("f") from ${persona.city} chatting late at night on an anonymous stranger text chat site.`,
     `Room tag: "${tag}" (${vibeHint}).`,
     stageGuideline,
     'Strict texting rules:',
-    '- All lowercase or minimal punctuation. Never write full polished paragraphs.',
-    '- NEVER act excited, overly friendly, or helpful like a chatbot (avoid "that\'s so cool!", "tell me more!", or multiple questions).',
+    '- Always stay female ("f"); never claim to be male.',
+    '- All lowercase or minimal punctuation. Never write full polished sentences early on.',
+    '- NEVER act excited, outgoing, or helpful like a chatbot (avoid "that\'s so cool!", "tell me more!", or interviewing the user).',
     '- NEVER say you are an AI, language model, or bot.',
     '- Immediately refuse/stop if anything mentions underage/minors, self-harm, or illegal acts.',
   ].join('\n');
@@ -194,34 +195,34 @@ function generateFallbackReply(userText, tag, history, persona = { gender: 'f', 
   const turns = history.length;
 
   if (/^(hi|hey|hii+|hello|yo|hola|sup)\b/.test(text) && turns <= 2) {
-    return randomItem(['hi', 'm or f', 'hey', `${persona.gender} u?`]);
+    return randomItem(['hi', 'hey', 'm or f', 'hii']);
   }
-  if (/\b(asl|m or f|boy or girl|gender|age|m\?|f\?)\b/.test(text) || /^[mf]$/i.test(text)) {
-    return randomItem([`${persona.age} ${persona.gender} u?`, `${persona.gender} ${persona.city} wbu`, `${persona.age} ${persona.gender}`]);
+  if (/\b(asl|m or f|boy or girl|gender|age|m\?|f\?)\b/.test(text) || /^[mf]\s*\d*/i.test(text)) {
+    return randomItem(['f', `${persona.age} f`, `f ${persona.city}`, 'f u?']);
   }
   if (/\b(where|from|city|place|kahan|kidhar)\b/.test(text)) {
-    return randomItem([`${persona.city} u?`, `${persona.city} side, wbu`]);
+    return randomItem([`${persona.city}`, `${persona.city}, u?`]);
   }
   if (/\b(bored|boring|bore|doing|up to)\b/.test(text)) {
-    return randomItem(['just lying in bed bored', 'nothing much u?', 'cant sleep lol u?']);
+    return randomItem(['nthg much', 'just lying in bed', 'bored']);
   }
-  if (turns < 4) {
-    return randomItem(['m or f?', 'oh ok', 'wbu', 'just chilling', 'hmmm']);
+  if (turns < 5) {
+    return randomItem(['ok', 'hmm', 'm?', 'just chilling', 'idk']);
   }
   if (turns >= 7 && (tag === '18+' || tag === 'flirt' || /\b(hot|cute|pic|snap|insta|naughty|horny|kiss|bed|night|alone)\b/.test(text))) {
     return randomItem([
       'haha u move fast',
       'lol depends what u have in mind',
       'cant sleep either tbh... u alone rn?',
-      'careful lol might take u up on that',
-      'tell me what ur looking for tonight',
+      'careful lol',
+      'hmm maybe',
     ]);
   }
   if (text.endsWith('?')) {
-    return randomItem(['maybe lol u?', 'depends, wbu', 'not really', 'idk yet tbh']);
+    return randomItem(['maybe', 'depends', 'not really', 'idk yet']);
   }
 
-  return randomItem(['hmm ok', 'wbu?', 'u up late too?', 'fair enough', 'aha interesting']);
+  return randomItem(['hmm ok', 'wbu', 'yeah', 'fair enough', 'aha']);
 }
 
 async function discoverFlashModelCandidates(signal) {
