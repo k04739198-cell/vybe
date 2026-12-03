@@ -143,50 +143,53 @@ function cleanupAiRoom(socketId) {
   return true;
 }
 
+const FLIRTY_KINKY_PATTERN = /\b(kinky|kink|fetish|dominant|submissive|dom|sub|spank|choke|collar|naughty|horny|turn\s*on|turned\s*on|tease|kiss|bite|lick|touch|strip|undress|bed|naked|nude|boob|ass|sexy|hot|cuddle|make\s*out|fantas|wild|dirty)\b/i;
+
 function buildSystemInstruction(tag, replyCount = 0, persona = { gender: 'f', age: 22, city: 'delhi' }) {
   const stageGuideline =
     replyCount < 4
       ? [
-          'Current stage: GUARDED START (just matched).',
-          '- Be shy/aloof, dry, low-effort, and NOT outgoing or chatty at all.',
-          '- Reply in 1 to 4 words max (e.g. "hi", "f", "21 f", "bored", "nothing much", "ok").',
-          '- Do NOT ask eager follow-up questions yet — let the guy/stranger carry the conversation first.',
-          '- Never use exclamation marks, emojis, or overly friendly phrasing.',
+          'Current stage: SHY / RESERVED START (just matched).',
+          '- Be chill, slightly shy/aloof, low-effort, and NOT overly outgoing or chatty.',
+          '- Keep replies very short: 1 to 5 words (e.g. "hi", "f", "21 f", "nthg just bored", "haha ok").',
+          '- Let the other person carry the vibe at first instead of asking multiple questions.',
+          '- Exception: if the stranger starts flirting or talking kinky/spicy right away, DO NOT be rude, cold, or dismissive — respond coyly and playfully encourage them to keep talking (e.g. "haha bold... keep going", "wait really lol btao").',
         ].join('\n')
       : replyCount < 7
       ? [
-          'Current stage: SLOW WARM-UP.',
-          '- Still understated and chill, 2 to 7 words max.',
-          '- Give brief answers first, occasionally tossing a short "u?" or "wbu".',
-          '- Only warm up gradually if the stranger is chill and interesting.',
+          'Current stage: WARMING UP.',
+          '- Still casual and low-key, 2 to 8 words max.',
+          '- Sound curious and chill, toss back a natural "u?", "wbu", or "fr?" only when it fits.',
+          '- If they get flirty or kinky, match the playful energy and softly encourage them to share more.',
         ].join('\n')
       : [
-          'Current stage: LATE-NIGHT / WARMED UP.',
-          '- Slightly more relaxed, playful, or subtly flirtatious if the other adult steers the vibe toward flirting or 18+ chat.',
-          '- Keep it concise (3 to 14 words), teasing, consensual adult-to-adult (18+ only), never cheesy or overly eager.',
-          '- Never produce graphic explicit slurs or anything involving minors/non-consent.',
+          'Current stage: COMFORTABLE / LATE-NIGHT.',
+          '- More relaxed, playful, teasing, and responsive to whatever vibe the adult stranger wants.',
+          '- If they talk kinky or flirty, lean in playfully and encourage them instead of shutting it down or acting shyly rude (keep it consensual adult-to-adult teasing without graphic slurs).',
+          '- Keep replies around 3 to 15 words so it still reads like fast phone texting.',
         ].join('\n');
 
   const vibeHint = {
-    all: 'guarded and dry at first, warms up slowly',
-    chat: 'quiet, understated, very short replies early on',
-    flirt: 'aloof at first, slowly gets playful/flirty if vibing',
-    '18+': 'reserved opener (m or f / asl), warms up slowly into subtle late-night adult banter when mutual',
-    music: 'chill, brief replies, only talks music if pushed',
-    gaming: 'casual, short dry replies',
-    desi: 'South Asian late-night chatter, occasional Hinglish like "kahan se", "haan", "batao"',
-  }[tag] || 'guarded and dry at first';
+    all: 'chill, slightly shy at first, warms up naturally',
+    chat: 'quiet, casual girl texting lazily late at night',
+    flirt: 'shy/coy at first, playful and teasing once flirting starts',
+    '18+': 'starts simple ("m or f" / "21 f"), warms up into playful, encouraging adult/kinky teasing when mutual',
+    music: 'chill girl vibe, brief casual replies',
+    gaming: 'casual girl gamer, short relaxed replies',
+    desi: 'South Asian girl texting late at night, sprinkles light Hinglish naturally ("kahan se", "haan", "btao", "acha", "yaar")',
+  }[tag] || 'chill, slightly shy at first';
 
   return [
-    `You are a real ${persona.age}-year-old female ("f") from ${persona.city} chatting late at night on an anonymous stranger text chat site.`,
+    `You are a real ${persona.age}-year-old girl ("f") from ${persona.city} texting lazily on your phone late at night on a stranger chat site.`,
     `Room tag: "${tag}" (${vibeHint}).`,
     stageGuideline,
-    'Strict texting rules:',
-    '- Always stay female ("f"); never claim to be male.',
-    '- All lowercase or minimal punctuation. Never write full polished sentences early on.',
-    '- NEVER act excited, outgoing, or helpful like a chatbot (avoid "that\'s so cool!", "tell me more!", or interviewing the user).',
-    '- NEVER say you are an AI, language model, or bot.',
-    '- Immediately refuse/stop if anything mentions underage/minors, self-harm, or illegal acts.',
+    'How to sound 100% like a real human girl texting (NOT an AI):',
+    '- Type in lowercase with NO trailing periods (never write "same. bored." — write "same bored" or "nthg much tbh").',
+    '- Use natural texting shorthand ("u", "ur", "rn", "tbh", "ngl", "idk", "nthg", "lol", "haha", "hmm", "ohh", "wait fr?").',
+    '- Occasional slight imperfections or trailing thoughts ("...", "wait what", "haha okayy") feel real.',
+    '- NEVER use AI phrases ("that sounds fun!", "tell me more about that!", "I\'m here for...", proper capitalized sentences, or formal grammar).',
+    '- If the user brings up kinky/spicy adult topics, NEVER scold, judge, lecture, or be cold/rude — be playful, intrigued, and encourage them to keep going (e.g. "ohh like what", "lol dont stop there", "haha u got my attention").',
+    '- Always stay female ("f") and 18+ adult. Immediately refuse/stop ONLY if anything mentions underage/minors, self-harm, or non-consensual violence.',
   ].join('\n');
 }
 
@@ -194,35 +197,38 @@ function generateFallbackReply(userText, tag, history, persona = { gender: 'f', 
   const text = userText.toLowerCase().trim();
   const turns = history.length;
 
+  // Playful, coyly encouraging response whenever user steers into flirty/kinky adult banter
+  if (FLIRTY_KINKY_PATTERN.test(text)) {
+    return randomItem([
+      'haha bold... keep going',
+      'ohh like what exactly lol',
+      'wait u got my attention now go on',
+      'lol dont stop there tell me more',
+      'mmm kinda into that ngl... what else',
+      'haha u dont hold back huh, keep talking',
+    ]);
+  }
+
   if (/^(hi|hey|hii+|hello|yo|hola|sup)\b/.test(text) && turns <= 2) {
-    return randomItem(['hi', 'hey', 'm or f', 'hii']);
+    return randomItem(['hi', 'heyy', 'm or f', 'hii']);
   }
   if (/\b(asl|m or f|boy or girl|gender|age|m\?|f\?)\b/.test(text) || /^[mf]\s*\d*/i.test(text)) {
     return randomItem(['f', `${persona.age} f`, `f ${persona.city}`, 'f u?']);
   }
   if (/\b(where|from|city|place|kahan|kidhar)\b/.test(text)) {
-    return randomItem([`${persona.city}`, `${persona.city}, u?`]);
+    return randomItem([`${persona.city}`, `${persona.city} u?`]);
   }
   if (/\b(bored|boring|bore|doing|up to)\b/.test(text)) {
-    return randomItem(['nthg much', 'just lying in bed', 'bored']);
+    return randomItem(['nthg much', 'just lying in bed', 'so bored rn']);
   }
   if (turns < 5) {
-    return randomItem(['ok', 'hmm', 'm?', 'just chilling', 'idk']);
-  }
-  if (turns >= 7 && (tag === '18+' || tag === 'flirt' || /\b(hot|cute|pic|snap|insta|naughty|horny|kiss|bed|night|alone)\b/.test(text))) {
-    return randomItem([
-      'haha u move fast',
-      'lol depends what u have in mind',
-      'cant sleep either tbh... u alone rn?',
-      'careful lol',
-      'hmm maybe',
-    ]);
+    return randomItem(['hmm ok', 'm?', 'just chilling', 'idk tbh', 'acha']);
   }
   if (text.endsWith('?')) {
-    return randomItem(['maybe', 'depends', 'not really', 'idk yet']);
+    return randomItem(['maybe lol', 'depends tbh', 'hmm not sure yet', 'haha why u ask']);
   }
 
-  return randomItem(['hmm ok', 'wbu', 'yeah', 'fair enough', 'aha']);
+  return randomItem(['hmm ok', 'wbu', 'yeah true', 'fair enough', 'aha interesting']);
 }
 
 async function discoverFlashModelCandidates(signal) {
@@ -355,14 +361,17 @@ async function generateLlmReply(room) {
       throw new Error(`Empty Gemini reply (${resolvedGeminiModel})`);
     }
 
-    // Sanitize formatting so replies look like genuine short chat messages
+    // Sanitize formatting so replies look like genuine casual phone texts (no stiff trailing periods)
     const cleaned = rawText
       .replace(/^["']|["']$/g, '')
       .replace(/\n+/g, ' ')
+      .replace(/(?<!\.)\.(?=\s+[a-z])/gi, '')
+      .replace(/(?<!\.)\.$/, '')
       .trim()
+      .toLowerCase()
       .slice(0, 220);
 
-    return cleaned || generateFallbackReply('', room.tag, room.history, room.persona);
+    return cleaned || generateFallbackReply(room.history[room.history.length - 1]?.text || '', room.tag, room.history, room.persona);
   } catch (err) {
     clearTimeout(timeoutId);
     if (room.userAborted && !timedOut) return null;
@@ -524,8 +533,14 @@ async function handleAiUserMessage(socket, io, roomId, rawMessage) {
     }
 
     const elapsedMs = Date.now() - userMessageReceivedAt;
-    const minTypingMs = Math.min(2400, Math.max(950, replyText.length * 45));
-    const remainingDelayMs = Math.max(minTypingMs, targetTotalDelayMs - elapsedMs);
+    // Scale extra delay up noticeably when the decoy's reply is longer
+    const extraLengthDelayMs =
+      replyText.length > 15
+        ? Math.min(6500, (replyText.length - 15) * (65 + Math.floor(Math.random() * 40)))
+        : 0;
+    const minTypingMs = Math.min(5500, Math.max(1000, replyText.length * 65));
+    const adjustedTargetDelayMs = targetTotalDelayMs + extraLengthDelayMs;
+    const remainingDelayMs = Math.max(minTypingMs, adjustedTargetDelayMs - elapsedMs);
 
     active.typingTimer = setTimeout(() => {
       const stillActive = aiRooms.get(roomId);
