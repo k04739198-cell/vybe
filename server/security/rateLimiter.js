@@ -11,6 +11,7 @@ const socketEventsByIp = new Map();      // ip -> array of timestamps (ms)
 const skipsBySocket = new Map();         // socketId -> array of timestamps (ms)
 const cooldownUntilBySocket = new Map(); // socketId -> timestamp (ms)
 const reportsByTarget = new Map();       // targetSocketId -> array of { reporterIp, timestamp }
+const refVisitsByIp = new Map();         // ip -> array of timestamps (ms)
 
 // Periodic cleanup of stale tracking data (every 5 minutes)
 setInterval(() => {
@@ -52,6 +53,13 @@ setInterval(() => {
     const valid = reports.filter((r) => now - r.timestamp < 600000);
     if (valid.length === 0) reportsByTarget.delete(targetId);
     else reportsByTarget.set(targetId, valid);
+  }
+
+  // Clean referral visit rate limit timestamps older than 1 minute
+  for (const [ip, times] of refVisitsByIp.entries()) {
+    const valid = times.filter((t) => now - t < 60000);
+    if (valid.length === 0) refVisitsByIp.delete(ip);
+    else refVisitsByIp.set(ip, valid);
   }
 }, 300000);
 
@@ -190,6 +198,21 @@ function clearSocketTracking(socketId) {
   reportsByTarget.delete(socketId);
 }
 
+/**
+ * 6. Rate limit POST /api/ref/visit to max 30 requests per IP per minute
+ */
+function checkRefVisitRateLimit(ip) {
+  const key = ip || 'unknown';
+  const now = Date.now();
+  const recent = (refVisitsByIp.get(key) || []).filter((t) => now - t < 60000);
+  if (recent.length >= 30) {
+    return { allowed: false, error: 'Too many referral visit requests. Try again shortly.' };
+  }
+  recent.push(now);
+  refVisitsByIp.set(key, recent);
+  return { allowed: true };
+}
+
 module.exports = {
   checkNewSessionRateLimit,
   checkReportRateLimit,
@@ -198,4 +221,5 @@ module.exports = {
   getSocketCooldown,
   recordReportAgainstTarget,
   clearSocketTracking,
+  checkRefVisitRateLimit,
 };

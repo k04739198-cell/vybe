@@ -11,6 +11,7 @@ import { useWebRTC } from '@/hooks/useWebRTC';
 import { useChat } from '@/hooks/useChat';
 import { InterestTag, ReportReason, VybeMode } from '@/lib/types';
 import { webApplicationSchema, faqPageSchema } from '@/lib/structuredData';
+import { initReferralTracking } from '@/lib/referral';
 
 export default function Home() {
   const [isAgeVerified, setIsAgeVerified] = useState(false);
@@ -19,6 +20,10 @@ export default function Home() {
   const [view, setView] = useState<'entry' | 'session'>('entry');
   const [selectedMode, setSelectedMode] = useState<VybeMode>('chat');
   const [selectedTag, setSelectedTag] = useState<InterestTag>('all');
+
+  useEffect(() => {
+    initReferralTracking();
+  }, []);
 
   useEffect(() => {
     window.scrollTo(0, 0);

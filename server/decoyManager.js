@@ -2,6 +2,8 @@
 // Vybe Decoy Placement System (Server-Side Matchmaking Queue Handler)
 // ==============================================================================
 
+const infraTracker = require('./analytics/infraTracker');
+
 const DECOY_FILENAMES = [
   'a7f3k.mp4',
   'b8x2m.mp4',
@@ -130,6 +132,8 @@ function recordRealMatch(socketIdA, socketIdB) {
  * - Swipes 41+: Zero decoys — real matchmaking only
  */
 function shouldTriggerDecoy(session) {
+  if (!infraTracker.controls.decoyVideoEnabled) return false;
+
   // Hard Rule 1: Max 3 decoys total per session
   if (session.decoyCount >= 3) return false;
 

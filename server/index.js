@@ -13,9 +13,23 @@ const {
   getSocketCooldown,
   recordReportAgainstTarget,
   clearSocketTracking,
+  checkRefVisitRateLimit,
 } = require('./security/rateLimiter');
 const { requireAdmin } = require('./security/adminAuth');
 const { getIceServers } = require('./webrtc/iceConfig');
+const infraTracker = require('./analytics/infraTracker');
+const {
+  sanitizeRefCode,
+  sanitizeDeviceId,
+  recordRefVisit,
+  flushAttributionEngagement,
+  listCampaigns,
+  createCampaign,
+  toggleCampaignActive,
+  getMarketingOverview,
+  getInternStatsByToken,
+  getSupabaseAdminStats,
+} = require('./supabase/referralStore');
 const {
   initUserSession,
   getUserSession,
@@ -28,6 +42,7 @@ const {
 } = require('./decoyManager');
 const {
   isAiRoom,
+  getActiveAiRoomCount,
   cleanupAiRoom,
   startAiChatRoom,
   handleAiUserMessage,
@@ -63,7 +78,7 @@ const corsOptions = {
     // Deny unknown browser origins cleanly without throwing unhandled 500s
     return callback(null, false);
   },
-  methods: ['GET', 'POST', 'OPTIONS'],
+  methods: ['GET', 'POST', 'PATCH', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'x-admin-secret'],
 };
 
@@ -83,6 +98,7 @@ const activeRooms = new Map();
 const socketToRoom = new Map();
 const recentSkips = new Map();
 const socketToIp = new Map();
+const socketAttribution = new Map();
 
 // In-memory moderation fallback
 const reportLogs = [];
@@ -110,10 +126,117 @@ app.get('/api/stats', (req, res) => {
 
 // Secure dynamic ICE / TURN credentials endpoint (Zero client-side secrets)
 app.get('/api/webrtc/ice-servers', async (req, res) => {
+  infraTracker.recordIceRequest();
   res.set('Cache-Control', 'no-store, max-age=0');
   res.json({
     iceServers: await getIceServers(),
   });
+});
+
+// Referral landing attribution endpoint (rate-limited, anti-fake-click safe)
+app.post('/api/ref/visit', async (req, res) => {
+  const rawIp = req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress || '';
+  const limit = checkRefVisitRateLimit(rawIp);
+  if (!limit.allowed) {
+    return res.status(429).json({ error: limit.error });
+  }
+
+  const deviceId = sanitizeDeviceId(req.body?.deviceId);
+  const refCode = sanitizeRefCode(req.body?.refCode);
+  if (!deviceId || !refCode) {
+    return res.status(400).json({ error: 'Valid deviceId and refCode are required' });
+  }
+
+  const result = await recordRefVisit({
+    deviceId,
+    refCode,
+    mode: req.body?.mode,
+  });
+  if (!result.ok) {
+    return res.status(500).json({ error: result.error || 'Failed to record referral visit' });
+  }
+
+  return res.json({ ok: true, refCode: result.refCode });
+});
+
+// Public read-only intern scorecard endpoint (scoped strictly to secret_token)
+app.get('/api/intern/:token', async (req, res) => {
+  const stats = await getInternStatsByToken(req.params.token);
+  if (!stats) {
+    return res.status(404).json({ error: 'Invalid or inactive intern token' });
+  }
+  return res.json(stats);
+});
+
+// Admin overview endpoint (infra guardrails, controls, moderation, marketing)
+app.get('/api/admin/overview', requireAdmin, async (req, res) => {
+  try {
+    const telemetry = infraTracker.getTelemetrySnapshot();
+    const mem = process.memoryUsage();
+    const [dbAndMod, marketing] = await Promise.all([
+      getSupabaseAdminStats(reportLogs),
+      getMarketingOverview(),
+    ]);
+
+    return res.json({
+      render: {
+        rssMb: Number((mem.rss / 1048576).toFixed(1)),
+        heapUsedMb: Number((mem.heapUsed / 1048576).toFixed(1)),
+        ramLimitMb: 512,
+        uptimeHours: telemetry.uptimeHours,
+        connectedUsers: io.engine.clientsCount,
+        inQueue: waitingQueue.length,
+        activeHumanRooms: activeRooms.size,
+        activeAiRooms: getActiveAiRoomCount(),
+      },
+      gemini: telemetry.gemini,
+      video: {
+        decoyPreviewsToday: telemetry.decoyPreviewsToday,
+        estR2MbToday: telemetry.estR2MbToday,
+        iceRequestsToday: telemetry.iceRequestsToday,
+      },
+      supabase: dbAndMod.supabase,
+      moderation: dbAndMod.moderation,
+      controls: telemetry.controls,
+      marketing,
+    });
+  } catch (err) {
+    console.error('[ADMIN OVERVIEW ERROR]', err.message);
+    return res.status(500).json({ error: 'Failed to load admin overview' });
+  }
+});
+
+// Admin runtime kill switches
+app.post('/api/admin/controls', requireAdmin, (req, res) => {
+  const updated = infraTracker.setControls(req.body || {});
+  return res.json({ controls: updated });
+});
+
+// Admin campaign management
+app.get('/api/admin/campaigns', requireAdmin, async (req, res) => {
+  const campaigns = await listCampaigns();
+  return res.json({ campaigns });
+});
+
+app.post('/api/admin/campaigns', requireAdmin, async (req, res) => {
+  const result = await createCampaign({
+    internName: req.body?.intern_name,
+    refCode: req.body?.ref_code,
+    channel: req.body?.channel,
+    targetVerified: req.body?.target_verified,
+  });
+  if (result.error) {
+    return res.status(result.status || 400).json({ error: result.error });
+  }
+  return res.status(201).json({ campaign: result.campaign });
+});
+
+app.patch('/api/admin/campaigns/:id', requireAdmin, async (req, res) => {
+  const result = await toggleCampaignActive(req.params.id, req.body?.is_active);
+  if (result.error) {
+    return res.status(result.status || 400).json({ error: result.error });
+  }
+  return res.json({ campaign: result.campaign });
 });
 
 // Moderation report endpoint
@@ -286,6 +409,11 @@ function tryMatchUsers() {
           recordRealMatch(userA.socketId, userB.socketId);
         }
 
+        const attrA = socketAttribution.get(userA.socketId);
+        if (attrA) attrA.matchedHuman = true;
+        const attrB = socketAttribution.get(userB.socketId);
+        if (attrB) attrB.matchedHuman = true;
+
         io.to(userA.socketId).emit('matched', {
           roomId,
           initiator: true,
@@ -348,6 +476,64 @@ function leaveQueue(socketId) {
   waitingQueue = waitingQueue.filter((u) => u.socketId !== socketId);
 }
 
+async function flushSocketAttribution(socketId, thresholdReached = false) {
+  const attr = socketAttribution.get(socketId);
+  if (!attr || !attr.deviceId || !attr.refCode) return;
+
+  const totalSeconds = Math.floor((Date.now() - attr.connectedAt) / 1000);
+  const deltaMessages = Math.max(0, attr.messagesSent - attr.lastFlushedMessages);
+  const deltaSeconds = Math.max(0, totalSeconds - attr.lastFlushedSeconds);
+
+  attr.lastFlushedMessages += deltaMessages;
+  attr.lastFlushedSeconds += deltaSeconds;
+  if (thresholdReached || attr.messagesSent >= 3 || totalSeconds >= 60) {
+    attr.flushedVerified = true;
+  }
+
+  await flushAttributionEngagement({
+    deviceId: attr.deviceId,
+    refCode: attr.refCode,
+    firstMode: attr.firstMode,
+    matchedHuman: attr.matchedHuman,
+    matchedAi: attr.matchedAi,
+    deltaMessages,
+    deltaSeconds,
+    isVerifiedActive: attr.flushedVerified,
+  });
+}
+
+function initSocketAttribution(socket) {
+  const auth = socket.handshake?.auth || {};
+  const deviceId = sanitizeDeviceId(auth.deviceId);
+  const refCode = sanitizeRefCode(auth.refCode);
+
+  const attr = {
+    deviceId,
+    refCode,
+    firstMode: null,
+    matchedHuman: false,
+    matchedAi: false,
+    messagesSent: 0,
+    connectedAt: Date.now(),
+    lastFlushedMessages: 0,
+    lastFlushedSeconds: 0,
+    flushedVerified: false,
+    verifyTimer: null,
+  };
+
+  if (deviceId && refCode) {
+    attr.verifyTimer = setTimeout(() => {
+      const current = socketAttribution.get(socket.id);
+      if (current && !current.flushedVerified) {
+        current.flushedVerified = true;
+        flushSocketAttribution(socket.id, true).catch(() => {});
+      }
+    }, 61000);
+  }
+
+  socketAttribution.set(socket.id, attr);
+}
+
 io.on('connection', async (socket) => {
   const clientIp = socket.handshake.headers['x-forwarded-for']?.split(',')[0].trim() || socket.handshake.address;
 
@@ -372,6 +558,7 @@ io.on('connection', async (socket) => {
   socketToIp.set(socket.id, clientIp);
   console.log(`[CONNECT] Socket connected: ${socket.id} (IP: ${clientIp})`);
   initUserSession(socket.id);
+  initSocketAttribution(socket);
 
   // Security: Block IPs that send more than 100 Socket.io events per minute
   socket.use(async ([event, ...args], next) => {
@@ -395,6 +582,18 @@ io.on('connection', async (socket) => {
     leaveQueue(socket.id);
 
     const normalizedMode = mode === 'chat' ? 'chat' : 'video';
+    const attr = socketAttribution.get(socket.id);
+    if (attr && !attr.firstMode) {
+      attr.firstMode = normalizedMode;
+    }
+
+    if (normalizedMode === 'video' && !infraTracker.controls.videoModeEnabled) {
+      socket.emit('queue-waiting', {
+        disabled: true,
+        message: 'Video mode is temporarily paused. Please try Text Chat.',
+      });
+      return;
+    }
 
     if (normalizedMode === 'chat') {
       waitingQueue.push({
@@ -413,6 +612,8 @@ io.on('connection', async (socket) => {
             !socketToRoom.has(socket.id)
           ) {
             leaveQueue(socket.id);
+            const currentAttr = socketAttribution.get(socket.id);
+            if (currentAttr) currentAttr.matchedAi = true;
             startAiChatRoom(socket, io, tag || 'all', clientIp);
           }
         }, 900);
@@ -435,9 +636,10 @@ io.on('connection', async (socket) => {
       setTimeout(() => {
         if (waitingQueue.some((u) => u.socketId === socket.id) && !socketToRoom.has(socket.id)) {
           const currentSession = getUserSession(socket.id);
-          if (shouldTriggerDecoy(currentSession)) {
+          if (infraTracker.controls.decoyVideoEnabled && shouldTriggerDecoy(currentSession)) {
             const clipUrl = executeDecoyTrigger(currentSession);
             leaveQueue(socket.id);
+            infraTracker.recordDecoyPreview();
             socket.emit('stream-preview', {
               clipUrl,
               swipeCount: currentSession.swipeCount,
@@ -476,15 +678,34 @@ io.on('connection', async (socket) => {
   });
 
   socket.on('send-message', async ({ roomId, message }) => {
-    if (isAiRoom(roomId)) {
+    const trimmed = String(message || '').trim();
+    const inAi = isAiRoom(roomId);
+    const humanRoom = !inAi ? activeRooms.get(roomId) : null;
+
+    if (trimmed && (inAi || humanRoom)) {
+      const attr = socketAttribution.get(socket.id);
+      if (attr) {
+        attr.messagesSent += 1;
+        const activeSecs = Math.floor((Date.now() - attr.connectedAt) / 1000);
+        if (!attr.flushedVerified && attr.deviceId && attr.refCode && (attr.messagesSent >= 3 || activeSecs >= 60)) {
+          attr.flushedVerified = true;
+          if (attr.verifyTimer) {
+            clearTimeout(attr.verifyTimer);
+            attr.verifyTimer = null;
+          }
+          flushSocketAttribution(socket.id, true).catch(() => {});
+        }
+      }
+    }
+
+    if (inAi) {
       await handleAiUserMessage(socket, io, roomId, message);
       return;
     }
 
-    const room = activeRooms.get(roomId);
-    if (!room) return;
+    if (!humanRoom) return;
 
-    const partnerId = room.peer1 === socket.id ? room.peer2 : room.peer1;
+    const partnerId = humanRoom.peer1 === socket.id ? humanRoom.peer2 : humanRoom.peer1;
     if (partnerId) {
       io.to(partnerId).emit('receive-message', {
         from: 'stranger',
@@ -518,6 +739,16 @@ io.on('connection', async (socket) => {
 
   socket.on('disconnect', () => {
     console.log(`[DISCONNECT] Socket disconnected: ${socket.id}`);
+    const attr = socketAttribution.get(socket.id);
+    if (attr?.verifyTimer) {
+      clearTimeout(attr.verifyTimer);
+      attr.verifyTimer = null;
+    }
+    flushSocketAttribution(socket.id, false)
+      .catch(() => {})
+      .finally(() => {
+        socketAttribution.delete(socket.id);
+      });
     leaveRoom(socket.id);
     leaveQueue(socket.id);
     recentSkips.delete(socket.id);

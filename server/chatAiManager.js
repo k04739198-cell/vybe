@@ -3,6 +3,7 @@
 // ==============================================================================
 
 const { banIp } = require('./supabase/client');
+const infraTracker = require('./analytics/infraTracker');
 
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
 const DEFAULT_GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite-preview').trim();
@@ -367,8 +368,9 @@ async function callGeminiModel(modelName, tag, contents, signal, replyCount = 0,
 }
 
 async function generateLlmReply(room) {
-  if (!GEMINI_API_KEY) {
+  if (!GEMINI_API_KEY || !infraTracker.controls.aiChatEnabled) {
     const lastUserMsg = [...room.history].reverse().find((m) => m.role === 'user');
+    infraTracker.recordFallbackReply();
     return generateFallbackReply(lastUserMsg?.text || '', room.tag, room.history, room.persona);
   }
 
@@ -400,6 +402,7 @@ async function generateLlmReply(room) {
       contents.unshift({ role: 'user', parts: [{ text: '(joined the chat)' }] });
     }
 
+    infraTracker.recordGeminiCall();
     const response = await callGeminiModel(
       resolvedGeminiModel,
       room.tag,
@@ -412,6 +415,9 @@ async function generateLlmReply(room) {
     clearTimeout(timeoutId);
 
     if (!response.ok) {
+      if (response.status === 429) {
+        infraTracker.recordGemini429();
+      }
       const errBody = await response.text().catch(() => '');
       throw new Error(`Gemini HTTP ${response.status} (${resolvedGeminiModel}): ${errBody.slice(0, 160)}`);
     }
@@ -429,13 +435,19 @@ async function generateLlmReply(room) {
     }
 
     const cleaned = sanitizeModelReply(rawText);
+    if (cleaned) {
+      infraTracker.recordAiReply();
+      return cleaned;
+    }
 
-    return cleaned || generateFallbackReply(room.history[room.history.length - 1]?.text || '', room.tag, room.history, room.persona);
+    infraTracker.recordFallbackReply();
+    return generateFallbackReply(room.history[room.history.length - 1]?.text || '', room.tag, room.history, room.persona);
   } catch (err) {
     clearTimeout(timeoutId);
     if (room.userAborted && !timedOut) return null;
     console.warn('[CHAT-AI] Gemini fallback used:', timedOut ? 'Request timeout (6s)' : err.message);
     const lastUserMsg = [...room.history].reverse().find((m) => m.role === 'user');
+    infraTracker.recordFallbackReply();
     return generateFallbackReply(lastUserMsg?.text || '', room.tag, room.history, room.persona);
   } finally {
     room.abortController = null;
@@ -630,6 +642,7 @@ async function handleAiUserMessage(socket, io, roomId, rawMessage) {
 
 module.exports = {
   isAiRoom,
+  getActiveAiRoomCount: () => aiRooms.size,
   getAiRoomForSocket,
   cleanupAiRoom,
   startAiChatRoom,

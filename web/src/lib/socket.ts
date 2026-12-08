@@ -1,4 +1,5 @@
 import { io, Socket } from 'socket.io-client';
+import { getReferralAuth } from './referral';
 
 const RAW_SOCKET_URL =
   process.env.NEXT_PUBLIC_SOCKET_URL || 'http://localhost:5000';
@@ -26,6 +27,9 @@ export function getSharedSocket(): Socket {
       reconnectionAttempts: 5,
       reconnectionDelay: 1000,
       transports: ['websocket', 'polling'],
+      auth: (cb) => {
+        cb(getReferralAuth());
+      },
     });
   }
   return sharedSocket;
