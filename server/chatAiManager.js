@@ -10,6 +10,51 @@ const DEFAULT_GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite
 let resolvedGeminiModel = DEFAULT_GEMINI_MODEL;
 let cachedCandidateModels = null;
 let warmUpPromise = null;
+let useMinimalThinkingConfig = true;
+
+function buildGenerationConfig(modelName, allowThinkingConfig = true) {
+  const config = {
+    temperature: 0.9,
+    maxOutputTokens: 320,
+    topP: 0.95,
+  };
+  if (allowThinkingConfig) {
+    if (modelName.includes('2.5')) {
+      config.thinkingConfig = { thinkingBudget: 0, includeThoughts: false };
+    } else if (/gemini-[34]/.test(modelName)) {
+      config.thinkingConfig = { thinkingLevel: 'MINIMAL', includeThoughts: false };
+    }
+  }
+  return config;
+}
+
+function sanitizeModelReply(rawText) {
+  if (!rawText || typeof rawText !== 'string') return '';
+
+  let text = rawText
+    // Remove full <thought>...</thought> or <thinking>...</thinking> blocks
+    .replace(/<(?:thought|thinking|reasoning|think)\b[^>]*>[\s\S]*?<\/(?:thought|thinking|reasoning|think)>/gi, ' ');
+
+  // Handle unmatched closing tag (either "reasoning...</thought> actual" or "hi </thought>")
+  const closingMatch = text.match(/<\/(?:thought|thinking|reasoning|think)\s*>/i);
+  if (closingMatch && typeof closingMatch.index === 'number') {
+    const afterClosing = text.slice(closingMatch.index + closingMatch[0].length).trim();
+    const beforeClosing = text.slice(0, closingMatch.index).trim();
+    text = afterClosing.length > 0 ? afterClosing : beforeClosing;
+  }
+
+  return text
+    // Strip any leftover opening/closing thought/XML tags
+    .replace(/<\/?(?:thought|thinking|reasoning|think)[^>]*>/gi, ' ')
+    .replace(/^["']|["']$/g, '')
+    .replace(/\n+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/(?<!\.)\.(?=\s+[a-z])/gi, '')
+    .replace(/(?<!\.)\.$/, '')
+    .trim()
+    .toLowerCase()
+    .slice(0, 220);
+}
 
 async function warmUpGeminiModel() {
   if (!GEMINI_API_KEY) return null;
@@ -22,15 +67,35 @@ async function warmUpGeminiModel() {
       const candidates = await discoverFlashModelCandidates(ctrl.signal);
       console.log('[CHAT-AI] Discovered Flash candidates:', candidates.slice(0, 6).join(', '));
       for (const candidate of candidates.slice(0, 6)) {
-        const probeRes = await callGeminiModel(
+        let probeRes = await callGeminiModel(
           candidate,
           'all',
           [{ role: 'user', parts: [{ text: 'hi' }] }],
-          ctrl.signal
+          ctrl.signal,
+          0,
+          undefined,
+          true
         );
+        // If thinkingConfig rejected with 400 on this model variant, retry without thinkingConfig
+        if (probeRes.status === 400) {
+          probeRes = await callGeminiModel(
+            candidate,
+            'all',
+            [{ role: 'user', parts: [{ text: 'hi' }] }],
+            ctrl.signal,
+            0,
+            undefined,
+            false
+          );
+          if (probeRes.ok) {
+            useMinimalThinkingConfig = false;
+          }
+        } else if (probeRes.ok) {
+          useMinimalThinkingConfig = true;
+        }
         if (probeRes.ok) {
           resolvedGeminiModel = candidate;
-          console.log(`[CHAT-AI] Active Gemini model ready: ${candidate}`);
+          console.log(`[CHAT-AI] Active Gemini model ready: ${candidate} (thinkingConfig=${useMinimalThinkingConfig})`);
           return candidate;
         }
         const errSnippet = await probeRes.text().catch(() => '');
@@ -282,7 +347,7 @@ async function discoverFlashModelCandidates(signal) {
   }
 }
 
-async function callGeminiModel(modelName, tag, contents, signal, replyCount = 0, persona = undefined) {
+async function callGeminiModel(modelName, tag, contents, signal, replyCount = 0, persona = undefined, allowThinkingConfig = useMinimalThinkingConfig) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     modelName
   )}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
@@ -296,11 +361,7 @@ async function callGeminiModel(modelName, tag, contents, signal, replyCount = 0,
         parts: [{ text: buildSystemInstruction(tag, replyCount, persona) }],
       },
       contents,
-      generationConfig: {
-        temperature: 0.9,
-        maxOutputTokens: 160,
-        topP: 0.95,
-      },
+      generationConfig: buildGenerationConfig(modelName, allowThinkingConfig),
     }),
   });
 }
@@ -356,20 +417,18 @@ async function generateLlmReply(room) {
     }
 
     const data = await response.json();
-    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!rawText || typeof rawText !== 'string') {
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+    const rawText = parts
+      .filter((p) => !p.thought && typeof p.text === 'string')
+      .map((p) => p.text)
+      .join(' ')
+      .trim();
+
+    if (!rawText) {
       throw new Error(`Empty Gemini reply (${resolvedGeminiModel})`);
     }
 
-    // Sanitize formatting so replies look like genuine casual phone texts (no stiff trailing periods)
-    const cleaned = rawText
-      .replace(/^["']|["']$/g, '')
-      .replace(/\n+/g, ' ')
-      .replace(/(?<!\.)\.(?=\s+[a-z])/gi, '')
-      .replace(/(?<!\.)\.$/, '')
-      .trim()
-      .toLowerCase()
-      .slice(0, 220);
+    const cleaned = sanitizeModelReply(rawText);
 
     return cleaned || generateFallbackReply(room.history[room.history.length - 1]?.text || '', room.tag, room.history, room.persona);
   } catch (err) {
@@ -575,4 +634,5 @@ module.exports = {
   cleanupAiRoom,
   startAiChatRoom,
   handleAiUserMessage,
+  sanitizeModelReply,
 };
