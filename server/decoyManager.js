@@ -2,32 +2,39 @@
 // Vybe Decoy Placement System (Server-Side Matchmaking Queue Handler)
 // ==============================================================================
 
-const DECOY_CLIPS = [
-  '/v/a7f3k.mp4',
-  '/v/b8x2m.mp4',
-  '/v/c9q4w.mp4',
-  '/v/d3n6y.mp4',
-  '/v/e5t8r.mp4',
-  '/v/f2k7p.mp4',
-  '/v/g4m1z.mp4',
-  '/v/h6w9s.mp4',
-  '/v/j8c3v.mp4',
-  '/v/k1b5n.mp4',
-  '/v/l3x7q.mp4',
-  '/v/m5z2k.mp4',
-  '/v/n7w4t.mp4',
-  '/v/p9r6m.mp4',
-  '/v/q2y8b.mp4',
-  '/v/r4k1p.mp4',
-  '/v/s6m3z.mp4',
-  '/v/t8w5v.mp4',
-  '/v/u1q7x.mp4',
-  '/v/v3b9r.mp4',
-  '/v/w5p2k.mp4',
-  '/v/x7n4m.mp4',
-  '/v/y9z6q.mp4',
-  '/v/z2t8w.mp4',
+const DECOY_FILENAMES = [
+  'a7f3k.mp4',
+  'b8x2m.mp4',
+  'c9q4w.mp4',
+  'd3n6y.mp4',
+  'e5t8r.mp4',
+  'f2k7p.mp4',
+  'g4m1z.mp4',
+  'h6w9s.mp4',
+  'j8c3v.mp4',
+  'k1b5n.mp4',
+  'l3x7q.mp4',
+  'm5z2k.mp4',
+  'n7w4t.mp4',
+  'p9r6m.mp4',
+  'q2y8b.mp4',
+  'r4k1p.mp4',
+  's6m3z.mp4',
+  't8w5v.mp4',
+  'u1q7x.mp4',
+  'v3b9r.mp4',
+  'w5p2k.mp4',
+  'x7n4m.mp4',
+  'y9z6q.mp4',
+  'z2t8w.mp4',
 ];
+
+function getVideoBaseUrl() {
+  const configured = (process.env.DECOY_VIDEO_BASE_URL || '/v').trim().replace(/\/+$/, '');
+  return configured || '/v';
+}
+
+const DECOY_CLIPS = DECOY_FILENAMES.map((filename) => `${getVideoBaseUrl()}/${filename}`);
 
 // In-memory user session state: socketId -> session
 const userSessions = new Map();
@@ -155,21 +162,24 @@ function shouldTriggerDecoy(session) {
  * Pick an unused decoy clip for this session and mark state
  */
 function executeDecoyTrigger(session) {
+  const videoBaseUrl = getVideoBaseUrl();
   // Hard Rule 4: Never show the same decoy clip twice in the same session
-  const unusedClips = DECOY_CLIPS.filter((clip) => !session.usedDecoyClips.includes(clip));
-  const pool = unusedClips.length > 0 ? unusedClips : DECOY_CLIPS;
+  const unusedFiles = DECOY_FILENAMES.filter((filename) => !session.usedDecoyClips.includes(filename));
+  const pool = unusedFiles.length > 0 ? unusedFiles : DECOY_FILENAMES;
   const randomIndex = Math.floor(Math.random() * pool.length);
-  const selectedClip = pool[randomIndex];
+  const selectedFilename = pool[randomIndex];
 
-  session.usedDecoyClips.push(selectedClip);
+  session.usedDecoyClips.push(selectedFilename);
   session.decoyCount += 1;
   session.lastWasDecoy = true;
 
-  return selectedClip;
+  return `${videoBaseUrl}/${selectedFilename}`;
 }
 
 module.exports = {
+  DECOY_FILENAMES,
   DECOY_CLIPS,
+  getVideoBaseUrl,
   initUserSession,
   getUserSession,
   removeUserSession,

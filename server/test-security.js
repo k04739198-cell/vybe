@@ -83,6 +83,84 @@ async function runSecurityTests() {
   clientSocket.disconnect();
   console.log('✓ PASS: Socket flooding automatically detected, IP banned, and socket disconnected.\n');
 
+  // Test 6: Admin Auth Middleware (503 unconfigured, 401 mismatch, 200 match)
+  console.log('[Test 6] Testing requireAdmin middleware fail-closed & constant-time check...');
+  const { requireAdmin } = require('./security/adminAuth');
+  const prevSecret = process.env.ADMIN_SECRET;
+  const runMockMiddleware = (secretHeader) => {
+    let statusCode = null;
+    let body = null;
+    let calledNext = false;
+    const req = { headers: secretHeader !== undefined ? { 'x-admin-secret': secretHeader } : {} };
+    const res = {
+      status(code) {
+        statusCode = code;
+        return this;
+      },
+      json(payload) {
+        body = payload;
+        return this;
+      },
+    };
+    requireAdmin(req, res, () => {
+      calledNext = true;
+    });
+    return { statusCode, body, calledNext };
+  };
+
+  delete process.env.ADMIN_SECRET;
+  const res503 = runMockMiddleware('anything');
+  assert.strictEqual(res503.statusCode, 503);
+  assert.strictEqual(res503.calledNext, false);
+
+  process.env.ADMIN_SECRET = 'super_secret_test_key_123';
+  const res401Missing = runMockMiddleware(undefined);
+  assert.strictEqual(res401Missing.statusCode, 401);
+  const res401Short = runMockMiddleware('short');
+  assert.strictEqual(res401Short.statusCode, 401);
+  const res401Wrong = runMockMiddleware('super_secret_test_key_999');
+  assert.strictEqual(res401Wrong.statusCode, 401);
+  const resOk = runMockMiddleware('super_secret_test_key_123');
+  assert.strictEqual(resOk.calledNext, true);
+  if (prevSecret !== undefined) process.env.ADMIN_SECRET = prevSecret;
+  else delete process.env.ADMIN_SECRET;
+  console.log('✓ PASS: requireAdmin fails closed (503), rejects bad secrets (401), allows valid secret.\n');
+
+  // Test 7: Strict CORS Origin Allowlist Check
+  console.log('[Test 7] Testing strict CORS origin allowlist on signalling server...');
+  const allowedOriginRes = await fetch('http://localhost:5000/health', {
+    headers: { Origin: 'http://localhost:3000' },
+  });
+  assert.strictEqual(allowedOriginRes.status, 200);
+  assert.strictEqual(allowedOriginRes.headers.get('access-control-allow-origin'), 'http://localhost:3000');
+
+  const blockedOriginRes = await fetch('http://localhost:5000/health', {
+    headers: { Origin: 'https://evil-attacker.example.com' },
+  });
+  assert.strictEqual(blockedOriginRes.status, 200, 'Unknown origin must not throw HTTP 500');
+  assert.strictEqual(blockedOriginRes.headers.get('access-control-allow-origin'), null, 'Unknown origin must not receive ACAO header');
+  console.log('✓ PASS: CORS allows configured origins and denies unknown origins cleanly without 500s.\n');
+
+  // Test 8: CDN-Ready Video Clip Base URL (DECOY_VIDEO_BASE_URL)
+  console.log('[Test 8] Testing CDN-ready clipUrl generation in decoyManager...');
+  const { initUserSession, executeDecoyTrigger, removeUserSession } = require('./decoyManager');
+  const prevBase = process.env.DECOY_VIDEO_BASE_URL;
+  delete process.env.DECOY_VIDEO_BASE_URL;
+  const sLocal = initUserSession('cdn_test_local');
+  const localClip = executeDecoyTrigger(sLocal);
+  assert(localClip.startsWith('/v/') && localClip.endsWith('.mp4'), `Expected /v/*.mp4, got ${localClip}`);
+  removeUserSession('cdn_test_local');
+
+  process.env.DECOY_VIDEO_BASE_URL = 'https://pub-12345.r2.dev///';
+  const sCdn = initUserSession('cdn_test_r2');
+  const cdnClip = executeDecoyTrigger(sCdn);
+  assert(cdnClip.startsWith('https://pub-12345.r2.dev/') && cdnClip.endsWith('.mp4'), `Expected R2 URL without double slashes, got ${cdnClip}`);
+  assert(!cdnClip.includes('.dev//'), 'Must strip trailing slash');
+  removeUserSession('cdn_test_r2');
+  if (prevBase !== undefined) process.env.DECOY_VIDEO_BASE_URL = prevBase;
+  else delete process.env.DECOY_VIDEO_BASE_URL;
+  console.log('✓ PASS: DECOY_VIDEO_BASE_URL strips trailing slashes and defaults cleanly to /v.\n');
+
   console.log('========================================================');
   console.log('ALL SECURITY HARDENING & ANTI-BOT TESTS PASSED!');
   console.log('========================================================\n');

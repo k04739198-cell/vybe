@@ -13,5 +13,5 @@ services:
       - key: PORT
         value: 10000
       - key: CLIENT_URL
-        value: "*"
+        value: "https://vybe-two-gamma.vercel.app"
     healthCheckPath: /health

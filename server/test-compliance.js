@@ -45,15 +45,23 @@ async function testCompliance() {
   assert(normalRes.headers.get('strict-transport-security'), 'HSTS header must be present');
   console.log('✓ PASS: Normal traffic allowed with strict HSTS and security headers.\n');
 
-  // 5. Test NCMEC CyberTipline Integration Pipeline
+  // 5. Test NCMEC CyberTipline Integration Pipeline (Admin Auth Protected)
   console.log('[Test 5] Testing NCMEC CyberTipline report pipeline (/api/moderation/test-ncmec)...');
-  const ncmecRes = await fetch('http://localhost:5000/api/moderation/test-ncmec');
-  assert.strictEqual(ncmecRes.status, 200, 'NCMEC test endpoint must return 200');
+  const unauthNcmecRes = await fetch('http://localhost:5000/api/moderation/test-ncmec');
+  assert(
+    unauthNcmecRes.status === 401 || unauthNcmecRes.status === 503,
+    `Unauthenticated NCMEC test call must fail closed (401 or 503), got ${unauthNcmecRes.status}`
+  );
+  const adminSecret = process.env.ADMIN_SECRET || 'vybe_test_admin_secret';
+  const ncmecRes = await fetch('http://localhost:5000/api/moderation/test-ncmec', {
+    headers: { 'x-admin-secret': adminSecret },
+  });
+  assert.strictEqual(ncmecRes.status, 200, 'Authenticated NCMEC test endpoint must return 200');
   const ncmecData = await ncmecRes.json();
   assert.strictEqual(ncmecData.complianceCheck, 'PASSED');
   assert.strictEqual(ncmecData.ncmecIntegration, 'ACTIVE');
   assert(ncmecData.report.incidentId.startsWith('NCMEC_INC_'), 'Must generate valid NCMEC Incident ID');
-  console.log('✓ PASS: NCMEC CyberTipline reporting pipeline is active and verified.\n');
+  console.log('✓ PASS: NCMEC CyberTipline reporting pipeline is admin-protected, active, and verified.\n');
 
   // 6. Test Live CSAM Incident Escalation via /api/report
   console.log('[Test 6] Submitting CSAM/Underage report through /api/report...');

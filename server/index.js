@@ -14,6 +14,7 @@ const {
   recordReportAgainstTarget,
   clearSocketTracking,
 } = require('./security/rateLimiter');
+const { requireAdmin } = require('./security/adminAuth');
 const { getIceServers } = require('./webrtc/iceConfig');
 const {
   initUserSession,
@@ -36,17 +37,42 @@ const app = express();
 const server = http.createServer(app);
 
 const PORT = process.env.PORT || 5000;
-const CLIENT_URL = process.env.CLIENT_URL || '*';
 
-app.use(cors({ origin: CLIENT_URL }));
+// Strict CORS origin allowlist parsed from CLIENT_URL (comma-separated, no trailing slashes)
+const rawAllowedOrigins = (process.env.CLIENT_URL || '')
+  .split(',')
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
+  .filter((origin) => origin && origin !== '*');
+
+if (process.env.NODE_ENV !== 'production' && !rawAllowedOrigins.includes('http://localhost:3000')) {
+  rawAllowedOrigins.push('http://localhost:3000');
+}
+
+const allowedOriginSet = new Set(rawAllowedOrigins);
+
+const corsOptions = {
+  origin(origin, callback) {
+    // Allow requests with no Origin header (health checks, curl, server-to-server)
+    if (!origin) {
+      return callback(null, true);
+    }
+    const normalizedOrigin = origin.trim().replace(/\/+$/, '');
+    if (allowedOriginSet.has(normalizedOrigin)) {
+      return callback(null, true);
+    }
+    // Deny unknown browser origins cleanly without throwing unhandled 500s
+    return callback(null, false);
+  },
+  methods: ['GET', 'POST', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'x-admin-secret'],
+};
+
+app.use(cors(corsOptions));
 app.use(express.json());
 
-// Socket.io initialization
+// Socket.io initialization sharing exact CORS allowlist
 const io = new Server(server, {
-  cors: {
-    origin: '*',
-    methods: ['GET', 'POST'],
-  },
+  cors: corsOptions,
   pingTimeout: 10000,
   pingInterval: 5000,
 });
@@ -162,8 +188,8 @@ app.post('/api/report', async (req, res) => {
   });
 });
 
-// Test NCMEC CyberTipline pipeline endpoint
-app.get('/api/moderation/test-ncmec', async (req, res) => {
+// Test NCMEC CyberTipline pipeline endpoint (Admin protected)
+app.get('/api/moderation/test-ncmec', requireAdmin, async (req, res) => {
   const testReport = await reportToNcmecCyberTipline({
     sessionId: `test_session_${Date.now()}`,
     reportedSocketId: 'mock_peer_socket_test',
