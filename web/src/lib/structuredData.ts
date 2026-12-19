@@ -74,3 +74,46 @@ export const faqPageSchema = {
     },
   ],
 };
+
+export interface SeoFaqItem {
+  question: string;
+  answer: string;
+}
+
+export function buildWebPageSchema({
+  url,
+  title,
+  description,
+}: {
+  url: string;
+  title: string;
+  description: string;
+}) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    name: title,
+    url,
+    description,
+    isPartOf: {
+      '@type': 'WebSite',
+      name: 'Vybe',
+      url: 'https://vybe-two-gamma.vercel.app',
+    },
+  };
+}
+
+export function buildFaqPageSchema(faqs: SeoFaqItem[]) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: faqs.map((item) => ({
+      '@type': 'Question',
+      name: item.question,
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: item.answer,
+      },
+    })),
+  };
+}

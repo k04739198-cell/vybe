@@ -23,6 +23,11 @@ export default function Home() {
 
   useEffect(() => {
     initReferralTracking();
+    const params = new URLSearchParams(window.location.search);
+    const modeParam = params.get('mode')?.toLowerCase();
+    if (modeParam === 'chat' || modeParam === 'video') {
+      setSelectedMode(modeParam);
+    }
   }, []);
 
   useEffect(() => {

@@ -282,28 +282,51 @@ export default function EntryScreen({
       <FaqSection />
 
       {/* Footer */}
-      <footer className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-2 border-t border-white/5 pt-4 text-[11px] text-gray-400">
-        <div className="flex flex-wrap items-center justify-center md:justify-start gap-x-2 gap-y-1">
-          <span>© 2026 Vybe. All rights reserved.</span>
-          <span aria-hidden="true">•</span>
-          <Link href="/terms" className="text-violet-400 hover:underline">
-            Terms of Service
+      <footer className="relative z-10 flex flex-col gap-3 border-t border-white/5 pt-4 text-[11px] text-gray-400">
+        <div className="flex flex-wrap items-center justify-center gap-x-3.5 gap-y-1 text-[10px] text-gray-400">
+          <Link href="/omegle-alternative" className="hover:text-violet-300 transition">
+            Omegle Alternative
           </Link>
           <span aria-hidden="true">•</span>
-          <Link href="/privacy" className="text-violet-400 hover:underline">
-            Privacy Policy
+          <Link href="/random-text-chat" className="hover:text-violet-300 transition">
+            Random Text Chat
+          </Link>
+          <span aria-hidden="true">•</span>
+          <Link href="/talk-to-strangers-india" className="hover:text-violet-300 transition">
+            Talk to Strangers India
+          </Link>
+          <span aria-hidden="true">•</span>
+          <Link href="/video-chat-without-login" className="hover:text-violet-300 transition">
+            Video Chat Without Login
+          </Link>
+          <span aria-hidden="true">•</span>
+          <Link href="/anonymous-chat-no-signup" className="hover:text-violet-300 transition">
+            Anonymous Chat No Signup
           </Link>
         </div>
-        <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[10px]">
-          <span>India</span>
-          <span>•</span>
-          <span>Pakistan</span>
-          <span>•</span>
-          <span>Bangladesh</span>
-          <span>•</span>
-          <span>Sri Lanka</span>
-          <span>•</span>
-          <span>Nepal</span>
+        <div className="flex flex-col md:flex-row items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-center md:justify-start gap-x-2 gap-y-1">
+            <span>© 2026 Vybe. All rights reserved.</span>
+            <span aria-hidden="true">•</span>
+            <Link href="/terms" className="text-violet-400 hover:underline">
+              Terms of Service
+            </Link>
+            <span aria-hidden="true">•</span>
+            <Link href="/privacy" className="text-violet-400 hover:underline">
+              Privacy Policy
+            </Link>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[10px]">
+            <span>India</span>
+            <span>•</span>
+            <span>Pakistan</span>
+            <span>•</span>
+            <span>Bangladesh</span>
+            <span>•</span>
+            <span>Sri Lanka</span>
+            <span>•</span>
+            <span>Nepal</span>
+          </div>
         </div>
       </footer>
     </div>
