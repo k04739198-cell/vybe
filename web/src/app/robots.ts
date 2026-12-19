@@ -23,7 +23,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: aiAndSearchAgents.map((userAgent) => ({
       userAgent,
       allow: '/',
-      disallow: ['/api/', '/v/'],
+      disallow: ['/api/', '/v/', '/admin', '/stats/'],
     })),
     sitemap: `${BASE_URL}/sitemap.xml`,
   };

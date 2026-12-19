@@ -12,6 +12,7 @@ const skipsBySocket = new Map();         // socketId -> array of timestamps (ms)
 const cooldownUntilBySocket = new Map(); // socketId -> timestamp (ms)
 const reportsByTarget = new Map();       // targetSocketId -> array of { reporterIp, timestamp }
 const refVisitsByIp = new Map();         // ip -> array of timestamps (ms)
+const routeHitsByKey = new Map();        // `${bucket}:${ip}` -> array of timestamps (ms)
 
 // Periodic cleanup of stale tracking data (every 5 minutes)
 setInterval(() => {
@@ -61,7 +62,14 @@ setInterval(() => {
     if (valid.length === 0) refVisitsByIp.delete(ip);
     else refVisitsByIp.set(ip, valid);
   }
-}, 300000);
+
+  // Clean generic route rate limit buckets older than 1 minute
+  for (const [bucketKey, times] of routeHitsByKey.entries()) {
+    const valid = times.filter((t) => now - t < 60000);
+    if (valid.length === 0) routeHitsByKey.delete(bucketKey);
+    else routeHitsByKey.set(bucketKey, valid);
+  }
+}, 300000).unref();
 
 /**
  * 1. Max 1 new session per IP per 30 seconds
@@ -213,6 +221,29 @@ function checkRefVisitRateLimit(ip) {
   return { allowed: true };
 }
 
+/**
+ * 7. Generic per-IP Express rate limiter middleware (anti-brute-force / quota protection)
+ */
+function createIpRateLimitMiddleware(bucketName, maxPerMinute) {
+  return (req, res, next) => {
+    const ip =
+      req.headers['x-forwarded-for']?.split(',')[0].trim() ||
+      req.socket?.remoteAddress ||
+      'unknown';
+    const key = `${bucketName}:${ip}`;
+    const now = Date.now();
+    const recent = (routeHitsByKey.get(key) || []).filter((t) => now - t < 60000);
+
+    if (recent.length >= maxPerMinute) {
+      return res.status(429).json({ error: 'Too many requests. Please slow down.' });
+    }
+
+    recent.push(now);
+    routeHitsByKey.set(key, recent);
+    return next();
+  };
+}
+
 module.exports = {
   checkNewSessionRateLimit,
   checkReportRateLimit,
@@ -222,4 +253,5 @@ module.exports = {
   recordReportAgainstTarget,
   clearSocketTracking,
   checkRefVisitRateLimit,
+  createIpRateLimitMiddleware,
 };

@@ -166,5 +166,5 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.get_infra_db_stats() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.get_infra_db_stats() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_infra_db_stats() TO service_role;

@@ -135,7 +135,7 @@ setInterval(() => {
     if (valid.length === 0) aiTurnsByIp.delete(ip);
     else aiTurnsByIp.set(ip, valid);
   }
-}, 600000);
+}, 600000).unref();
 
 const CSAM_SAFETY_PATTERN = /\b(cp|csam|child\s*porn|underage\s*(sex|nude|pic)|preteen|loli|shota|minor\s*nude)\b/i;
 

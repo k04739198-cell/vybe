@@ -2,65 +2,91 @@ User-agent: Googlebot
 Allow: /
 Disallow: /api/
 Disallow: /v/
+Disallow: /admin
+Disallow: /stats/
 
 User-agent: Google-Extended
 Allow: /
 Disallow: /api/
 Disallow: /v/
+Disallow: /admin
+Disallow: /stats/
 
 User-agent: Bingbot
 Allow: /
 Disallow: /api/
 Disallow: /v/
+Disallow: /admin
+Disallow: /stats/
 
 User-agent: OAI-SearchBot
 Allow: /
 Disallow: /api/
 Disallow: /v/
+Disallow: /admin
+Disallow: /stats/
 
 User-agent: ChatGPT-User
 Allow: /
 Disallow: /api/
 Disallow: /v/
+Disallow: /admin
+Disallow: /stats/
 
 User-agent: GPTBot
 Allow: /
 Disallow: /api/
 Disallow: /v/
+Disallow: /admin
+Disallow: /stats/
 
 User-agent: PerplexityBot
 Allow: /
 Disallow: /api/
 Disallow: /v/
+Disallow: /admin
+Disallow: /stats/
 
 User-agent: ClaudeBot
 Allow: /
 Disallow: /api/
 Disallow: /v/
+Disallow: /admin
+Disallow: /stats/
 
 User-agent: Anthropic-AI
 Allow: /
 Disallow: /api/
 Disallow: /v/
+Disallow: /admin
+Disallow: /stats/
 
 User-agent: Applebot
 Allow: /
 Disallow: /api/
 Disallow: /v/
+Disallow: /admin
+Disallow: /stats/
 
 User-agent: Applebot-Extended
 Allow: /
 Disallow: /api/
 Disallow: /v/
+Disallow: /admin
+Disallow: /stats/
 
 User-agent: DuckDuckBot
 Allow: /
 Disallow: /api/
 Disallow: /v/
+Disallow: /admin
+Disallow: /stats/
 
 User-agent: *
 Allow: /
 Disallow: /api/
 Disallow: /v/
+Disallow: /admin
+Disallow: /stats/
 
 Sitemap: https://vybe-two-gamma.vercel.app/sitemap.xml

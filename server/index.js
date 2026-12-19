@@ -14,6 +14,7 @@ const {
   recordReportAgainstTarget,
   clearSocketTracking,
   checkRefVisitRateLimit,
+  createIpRateLimitMiddleware,
 } = require('./security/rateLimiter');
 const { requireAdmin } = require('./security/adminAuth');
 const { getIceServers } = require('./webrtc/iceConfig');
@@ -49,6 +50,7 @@ const {
 } = require('./chatAiManager');
 
 const app = express();
+app.disable('x-powered-by');
 const server = http.createServer(app);
 
 const PORT = process.env.PORT || 5000;
@@ -83,7 +85,27 @@ const corsOptions = {
 };
 
 app.use(cors(corsOptions));
-app.use(express.json());
+app.use(express.json({ limit: '32kb' }));
+app.use((err, req, res, next) => {
+  if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
+    return res.status(400).json({ error: 'Invalid JSON payload' });
+  }
+  return next(err);
+});
+
+const adminRateLimit = createIpRateLimitMiddleware('admin', 60);
+const internRateLimit = createIpRateLimitMiddleware('intern', 30);
+const iceRateLimit = createIpRateLimitMiddleware('ice', 20);
+const photodnaRateLimit = createIpRateLimitMiddleware('photodna', 60);
+
+const VALID_REPORT_REASONS = new Set([
+  'csam_underage',
+  'harassment_bullying',
+  'unwanted_nudity',
+  'spam_bot',
+  'violence_threats',
+  'unspecified',
+]);
 
 // Socket.io initialization sharing exact CORS allowlist
 const io = new Server(server, {
@@ -125,7 +147,7 @@ app.get('/api/stats', (req, res) => {
 });
 
 // Secure dynamic ICE / TURN credentials endpoint (Zero client-side secrets)
-app.get('/api/webrtc/ice-servers', async (req, res) => {
+app.get('/api/webrtc/ice-servers', iceRateLimit, async (req, res) => {
   infraTracker.recordIceRequest();
   res.set('Cache-Control', 'no-store, max-age=0');
   res.json({
@@ -160,7 +182,7 @@ app.post('/api/ref/visit', async (req, res) => {
 });
 
 // Public read-only intern scorecard endpoint (scoped strictly to secret_token)
-app.get('/api/intern/:token', async (req, res) => {
+app.get('/api/intern/:token', internRateLimit, async (req, res) => {
   const stats = await getInternStatsByToken(req.params.token);
   if (!stats) {
     return res.status(404).json({ error: 'Invalid or inactive intern token' });
@@ -169,7 +191,7 @@ app.get('/api/intern/:token', async (req, res) => {
 });
 
 // Admin overview endpoint (infra guardrails, controls, moderation, marketing)
-app.get('/api/admin/overview', requireAdmin, async (req, res) => {
+app.get('/api/admin/overview', adminRateLimit, requireAdmin, async (req, res) => {
   try {
     const telemetry = infraTracker.getTelemetrySnapshot();
     const mem = process.memoryUsage();
@@ -207,18 +229,18 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
 });
 
 // Admin runtime kill switches
-app.post('/api/admin/controls', requireAdmin, (req, res) => {
+app.post('/api/admin/controls', adminRateLimit, requireAdmin, (req, res) => {
   const updated = infraTracker.setControls(req.body || {});
   return res.json({ controls: updated });
 });
 
 // Admin campaign management
-app.get('/api/admin/campaigns', requireAdmin, async (req, res) => {
+app.get('/api/admin/campaigns', adminRateLimit, requireAdmin, async (req, res) => {
   const campaigns = await listCampaigns();
   return res.json({ campaigns });
 });
 
-app.post('/api/admin/campaigns', requireAdmin, async (req, res) => {
+app.post('/api/admin/campaigns', adminRateLimit, requireAdmin, async (req, res) => {
   const result = await createCampaign({
     internName: req.body?.intern_name,
     refCode: req.body?.ref_code,
@@ -231,7 +253,7 @@ app.post('/api/admin/campaigns', requireAdmin, async (req, res) => {
   return res.status(201).json({ campaign: result.campaign });
 });
 
-app.patch('/api/admin/campaigns/:id', requireAdmin, async (req, res) => {
+app.patch('/api/admin/campaigns/:id', adminRateLimit, requireAdmin, async (req, res) => {
   const result = await toggleCampaignActive(req.params.id, req.body?.is_active);
   if (result.error) {
     return res.status(result.status || 400).json({ error: result.error });
@@ -241,7 +263,11 @@ app.patch('/api/admin/campaigns/:id', requireAdmin, async (req, res) => {
 
 // Moderation report endpoint
 app.post('/api/report', async (req, res) => {
-  const { sessionId, reportedSocketId, reason, notes } = req.body;
+  const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim().slice(0, 100) : null;
+  const reportedSocketId = typeof req.body?.reportedSocketId === 'string' ? req.body.reportedSocketId.trim().slice(0, 80) : '';
+  const rawReason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : 'unspecified';
+  const reason = VALID_REPORT_REASONS.has(rawReason) ? rawReason : 'unspecified';
+  const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim().slice(0, 500) : '';
   const rawIp = req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress || '';
 
   // 1. Report Rate Limiting: Max 10 reports per IP per hour
@@ -312,7 +338,7 @@ app.post('/api/report', async (req, res) => {
 });
 
 // Test NCMEC CyberTipline pipeline endpoint (Admin protected)
-app.get('/api/moderation/test-ncmec', requireAdmin, async (req, res) => {
+app.get('/api/moderation/test-ncmec', adminRateLimit, requireAdmin, async (req, res) => {
   const testReport = await reportToNcmecCyberTipline({
     sessionId: `test_session_${Date.now()}`,
     reportedSocketId: 'mock_peer_socket_test',
@@ -329,8 +355,10 @@ app.get('/api/moderation/test-ncmec', requireAdmin, async (req, res) => {
 
 // PhotoDNA Async Scanning Pipeline Hook (Phase 0.4 & 7)
 // Checks sampled video frame hashes asynchronously without blocking the user stream
-app.post('/api/moderation/photodna-frame', async (req, res) => {
-  const { frameHash, sessionId, socketId } = req.body;
+app.post('/api/moderation/photodna-frame', photodnaRateLimit, async (req, res) => {
+  const frameHash = typeof req.body?.frameHash === 'string' ? req.body.frameHash.slice(0, 128) : '';
+  const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.slice(0, 100) : '';
+  const socketId = typeof req.body?.socketId === 'string' ? req.body.socketId.slice(0, 80) : '';
   // Non-blocking async check against PhotoDNA hash API
   setImmediate(async () => {
     try {
@@ -582,6 +610,7 @@ io.on('connection', async (socket) => {
     leaveQueue(socket.id);
 
     const normalizedMode = mode === 'chat' ? 'chat' : 'video';
+    const safeTag = typeof tag === 'string' && tag.trim() ? tag.trim().toLowerCase().slice(0, 32) : 'all';
     const attr = socketAttribution.get(socket.id);
     if (attr && !attr.firstMode) {
       attr.firstMode = normalizedMode;
@@ -598,7 +627,7 @@ io.on('connection', async (socket) => {
     if (normalizedMode === 'chat') {
       waitingQueue.push({
         socketId: socket.id,
-        tag: tag || 'all',
+        tag: safeTag,
         mode: 'chat',
         joinedAt: Date.now(),
       });
@@ -614,7 +643,7 @@ io.on('connection', async (socket) => {
             leaveQueue(socket.id);
             const currentAttr = socketAttribution.get(socket.id);
             if (currentAttr) currentAttr.matchedAi = true;
-            startAiChatRoom(socket, io, tag || 'all', clientIp);
+            startAiChatRoom(socket, io, safeTag, clientIp);
           }
         }, 900);
       }
@@ -625,7 +654,7 @@ io.on('connection', async (socket) => {
 
     waitingQueue.push({
       socketId: socket.id,
-      tag: tag || 'all',
+      tag: safeTag,
       mode: 'video',
       joinedAt: Date.now(),
     });
@@ -705,11 +734,14 @@ io.on('connection', async (socket) => {
 
     if (!humanRoom) return;
 
+    const safeMessage = typeof message === 'string' ? message.trim().slice(0, 1000) : '';
+    if (!safeMessage) return;
+
     const partnerId = humanRoom.peer1 === socket.id ? humanRoom.peer2 : humanRoom.peer1;
     if (partnerId) {
       io.to(partnerId).emit('receive-message', {
         from: 'stranger',
-        text: message,
+        text: safeMessage,
         timestamp: Date.now(),
       });
     }
